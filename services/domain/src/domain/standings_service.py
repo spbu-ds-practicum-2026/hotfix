@@ -118,7 +118,7 @@ class StandingsService:
             problem_id=problem_id,
             status=SubmissionStatus.COMPLETED,
             verdict=verdict,
-            created_at=submitted_at,
+            submitted_at=submitted_at,
         )
         self.attempts.append(attempt)
         self.processed_event_ids.add(event_id)

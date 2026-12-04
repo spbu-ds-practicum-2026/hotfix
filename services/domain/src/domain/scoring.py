@@ -22,7 +22,7 @@ def compute_problem_result(
     attempts: list[SubmissionAttempt],
     contest_starts_at: datetime,
 ) -> ProblemResult:
-    sorted_attempts = sorted(attempts, key=lambda a: a.created_at)
+    sorted_attempts = sorted(attempts, key=lambda a: a.submitted_at)
 
     failed_attempts = 0
     first_accepted_attempt: SubmissionAttempt | None = None
@@ -41,7 +41,7 @@ def compute_problem_result(
             continue
 
     if first_accepted_attempt is not None:
-        accepted_at = first_accepted_attempt.created_at
+        accepted_at = first_accepted_attempt.submitted_at
         delta_seconds = max(0.0, (accepted_at - contest_starts_at).total_seconds())
         minutes_from_start = int(delta_seconds // 60)
         total_penalty = minutes_from_start + failed_attempts * PENALTY_MINUTES_PER_REJECTED_ATTEMPT
@@ -98,7 +98,7 @@ def compute_standings(
         penalty = sum(p.penalty for p in problem_results if p.accepted)
         rows_data.append((solved, penalty, team.team_id, team.name, problem_results))
 
-    rows_data.sort(key=lambda item: (-item[0], item[1], str(item[2])))
+    rows_data.sort(key=lambda item: (-item[0], item[1], item[3], str(item[2])))
 
     standing_rows: list[StandingRow] = []
     current_rank = 1

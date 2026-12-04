@@ -43,7 +43,7 @@ class TestIcpcScoring(unittest.TestCase):
                 problem_id=prob_id,
                 status=SubmissionStatus.COMPLETED,
                 verdict=Verdict.WRONG_ANSWER,
-                created_at=parse_iso("2026-10-15T10:10:00Z"),
+                submitted_at=parse_iso("2026-10-15T10:10:00Z"),
             ),
             SubmissionAttempt(
                 submission_id=UUID("00000000-0000-0000-0000-000000000002"),
@@ -52,7 +52,7 @@ class TestIcpcScoring(unittest.TestCase):
                 problem_id=prob_id,
                 status=SubmissionStatus.COMPLETED,
                 verdict=Verdict.TIME_LIMIT_EXCEEDED,
-                created_at=parse_iso("2026-10-15T10:20:00Z"),
+                submitted_at=parse_iso("2026-10-15T10:20:00Z"),
             ),
             SubmissionAttempt(
                 submission_id=UUID("00000000-0000-0000-0000-000000000003"),
@@ -61,7 +61,7 @@ class TestIcpcScoring(unittest.TestCase):
                 problem_id=prob_id,
                 status=SubmissionStatus.COMPLETED,
                 verdict=Verdict.COMPILATION_ERROR,
-                created_at=parse_iso("2026-10-15T10:30:00Z"),
+                submitted_at=parse_iso("2026-10-15T10:30:00Z"),
             ),
             SubmissionAttempt(
                 submission_id=UUID("00000000-0000-0000-0000-000000000004"),
@@ -70,7 +70,7 @@ class TestIcpcScoring(unittest.TestCase):
                 problem_id=prob_id,
                 status=SubmissionStatus.COMPLETED,
                 verdict=Verdict.SYSTEM_ERROR,
-                created_at=parse_iso("2026-10-15T10:40:00Z"),
+                submitted_at=parse_iso("2026-10-15T10:40:00Z"),
             ),
             SubmissionAttempt(
                 submission_id=UUID("00000000-0000-0000-0000-000000000005"),
@@ -79,7 +79,7 @@ class TestIcpcScoring(unittest.TestCase):
                 problem_id=prob_id,
                 status=SubmissionStatus.COMPLETED,
                 verdict=Verdict.ACCEPTED,
-                created_at=parse_iso("2026-10-15T10:50:00Z"),
+                submitted_at=parse_iso("2026-10-15T10:50:00Z"),
             ),
             SubmissionAttempt(
                 submission_id=UUID("00000000-0000-0000-0000-000000000006"),
@@ -88,7 +88,7 @@ class TestIcpcScoring(unittest.TestCase):
                 problem_id=prob_id,
                 status=SubmissionStatus.COMPLETED,
                 verdict=Verdict.WRONG_ANSWER,
-                created_at=parse_iso("2026-10-15T10:55:00Z"),
+                submitted_at=parse_iso("2026-10-15T10:55:00Z"),
             ),
         ]
 
@@ -113,7 +113,7 @@ class TestIcpcScoring(unittest.TestCase):
                 problem_id=prob_id,
                 status=SubmissionStatus.COMPLETED,
                 verdict=Verdict.WRONG_ANSWER,
-                created_at=parse_iso(f"2026-10-15T10:0{i}:00Z"),
+                submitted_at=parse_iso(f"2026-10-15T10:0{i}:00Z"),
             )
             for i in range(1, 6)
         ]

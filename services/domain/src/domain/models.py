@@ -108,7 +108,7 @@ class SubmissionAttempt:
     problem_id: UUID
     status: SubmissionStatus
     verdict: Verdict | None
-    created_at: datetime
+    submitted_at: datetime
 
 
 @dataclass(frozen=True, slots=True)

@@ -132,7 +132,7 @@ class TestContestsApi(unittest.TestCase):
             problem_id=self.prob1.problem_id,
             status=SubmissionStatus.COMPLETED,
             verdict=Verdict.WRONG_ANSWER,
-            created_at=make_utc("2026-10-15T10:10:00Z"),
+            submitted_at=make_utc("2026-10-15T10:10:00Z"),
         )
         sub2 = SubmissionAttempt(
             submission_id=UUID("00000000-0000-0000-0000-000000000102"),
@@ -141,7 +141,7 @@ class TestContestsApi(unittest.TestCase):
             problem_id=self.prob1.problem_id,
             status=SubmissionStatus.COMPLETED,
             verdict=Verdict.ACCEPTED,
-            created_at=make_utc("2026-10-15T10:25:00Z"),
+            submitted_at=make_utc("2026-10-15T10:25:00Z"),
         )
         self.repo.add_submission(sub1)
         self.repo.add_submission(sub2)
@@ -165,7 +165,7 @@ class TestContestsApi(unittest.TestCase):
                     problem_id=self.prob2.problem_id,
                     status=SubmissionStatus.COMPLETED,
                     verdict=Verdict.ACCEPTED,
-                    created_at=make_utc("2026-10-15T10:15:00Z"),
+                    submitted_at=make_utc("2026-10-15T10:15:00Z"),
                 )
             ],
         )

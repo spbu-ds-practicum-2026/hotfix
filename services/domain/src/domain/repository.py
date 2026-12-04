@@ -206,8 +206,8 @@ class SqlDomainRepository(DomainRepository):
         from sqlalchemy import text
 
         sql = text(
-            "SELECT submission_id, contest_id, team_id, problem_id, status, verdict, created_at "
-            "FROM submissions WHERE contest_id = :cid ORDER BY created_at"
+            "SELECT submission_id, contest_id, team_id, problem_id, status, verdict, submitted_at "
+            "FROM submissions WHERE contest_id = :cid ORDER BY submitted_at, submission_id"
         )
         with self.engine.connect() as conn:
             rows = conn.execute(sql, {"cid": contest_id}).mappings().all()
@@ -219,7 +219,7 @@ class SqlDomainRepository(DomainRepository):
                     problem_id=r["problem_id"],
                     status=SubmissionStatus(r["status"]),
                     verdict=Verdict(r["verdict"]) if r["verdict"] is not None else None,
-                    created_at=r["created_at"],
+                    submitted_at=r["submitted_at"],
                 )
                 for r in rows
             ]
