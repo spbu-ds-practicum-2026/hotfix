@@ -13,6 +13,7 @@ OPTIONAL_DEFAULTS: dict[str, str] = {
     "OUTBOX_BATCH_SIZE": "50",
     "OUTBOX_IDLE_SECONDS": "0.2",
     "PREFETCH_COUNT": "4",
+    "MAX_DELIVERY_ATTEMPTS": "5",
 }
 
 
@@ -38,6 +39,7 @@ class ProcessingSettings:
     outbox_batch_size: int
     outbox_idle_seconds: float
     prefetch_count: int
+    max_delivery_attempts: int = 5
 
     @property
     def heartbeat_seconds(self) -> float:
@@ -77,6 +79,7 @@ class ProcessingSettings:
             outbox_batch_size=int(optional("OUTBOX_BATCH_SIZE")),
             outbox_idle_seconds=float(optional("OUTBOX_IDLE_SECONDS")),
             prefetch_count=int(optional("PREFETCH_COUNT")),
+            max_delivery_attempts=int(optional("MAX_DELIVERY_ATTEMPTS")),
         )
 
 

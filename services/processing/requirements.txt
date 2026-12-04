@@ -1,5 +1,6 @@
 aio-pika
 sqlalchemy[asyncio]
 asyncpg
+psycopg[binary]
 pydantic
 python-dotenv
