@@ -47,6 +47,7 @@ class Contest:
     starts_at: datetime
     ends_at: datetime
     is_frozen: bool = False
+    migration_state: str = "ACTIVE"
 
     def is_active(self, now: datetime) -> bool:
         return self.starts_at <= now < self.ends_at

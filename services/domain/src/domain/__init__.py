@@ -10,10 +10,14 @@ from domain.models import (
     Verdict,
 )
 from domain.repository import (
+    ContestMigratingError,
+    ContestStandingsTransaction,
+    DomainContestNotFoundError,
     DomainRepository,
     InMemoryDomainRepository,
     ShardedDomainRepository,
     SqlDomainRepository,
+    StorageUnavailableError,
 )
 from domain.scoring import (
     PENALTY_MINUTES_PER_REJECTED_ATTEMPT,
@@ -36,6 +40,10 @@ __all__ = [
     "InMemoryDomainRepository",
     "SqlDomainRepository",
     "ShardedDomainRepository",
+    "ContestStandingsTransaction",
+    "DomainContestNotFoundError",
+    "ContestMigratingError",
+    "StorageUnavailableError",
     "compute_problem_result",
     "compute_standings",
     "StandingsService",
