@@ -24,7 +24,7 @@ from domain.scoring import (
     compute_problem_result,
     compute_standings,
 )
-from domain.standings_service import StandingsService
+from domain.standings_service import StandingsService, recalculate_contest
 
 __all__ = [
     "Contest",
@@ -47,5 +47,6 @@ __all__ = [
     "compute_problem_result",
     "compute_standings",
     "StandingsService",
+    "recalculate_contest",
     "PENALTY_MINUTES_PER_REJECTED_ATTEMPT",
 ]

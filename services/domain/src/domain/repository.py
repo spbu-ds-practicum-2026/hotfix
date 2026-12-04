@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import threading
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import AbstractContextManager, contextmanager
 from datetime import datetime
 from typing import Any
@@ -109,6 +109,11 @@ class DomainRepository(ABC):
         self, contest_id: UUID
     ) -> AbstractContextManager[ContestStandingsTransaction]:
         pass
+
+    def recalculate_contest(self, contest_id: UUID) -> Standings:
+        from domain.standings_service import recalculate_contest
+
+        return recalculate_contest(contest_id, self)
 
 
 class _InMemoryStandingsTransaction(ContestStandingsTransaction):
@@ -235,7 +240,7 @@ class InMemoryDomainRepository(DomainRepository):
     @contextmanager
     def lock_contest_standings(
         self, contest_id: UUID
-    ) -> Iterator[ContestStandingsTransaction]:
+    ) -> Generator[ContestStandingsTransaction, None, None]:
         lock = self._get_lock(contest_id)
         with lock:
             contest = self._contests.get(contest_id)
@@ -285,7 +290,7 @@ def _parse_standings_row(row: Any) -> Standings:
 
 
 @contextmanager
-def _translate_sql_errors() -> Iterator[None]:
+def _translate_sql_errors() -> Generator[None, None, None]:
     from sqlalchemy.exc import InterfaceError, OperationalError
 
     try:
@@ -577,7 +582,7 @@ class SqlDomainRepository(DomainRepository):
     @contextmanager
     def lock_contest_standings(
         self, contest_id: UUID
-    ) -> Iterator[ContestStandingsTransaction]:
+    ) -> Generator[ContestStandingsTransaction, None, None]:
         from sqlalchemy import text
 
         ensure_standings_sql = text(

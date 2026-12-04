@@ -12,7 +12,49 @@ from domain.models import (
     Team,
     Verdict,
 )
+from domain.repository import DomainRepository
 from domain.scoring import compute_standings
+
+
+def recalculate_contest(contest_id: UUID, repo: DomainRepository) -> Standings:
+    with repo.lock_contest_standings(contest_id) as tx:
+        contest = tx.contest
+        existing = tx.get_standings()
+        teams = tx.list_teams()
+        problems = tx.list_problems()
+        completed_attempts = tx.list_completed_submissions()
+
+        attempts_by_team: dict[UUID, list[SubmissionAttempt]] = {}
+        for attempt in completed_attempts:
+            attempts_by_team.setdefault(attempt.team_id, []).append(attempt)
+
+        computed = compute_standings(
+            contest=contest,
+            teams=teams,
+            problems=problems,
+            attempts_by_team=attempts_by_team,
+            frozen=contest.is_frozen,
+            last_event_sequence=existing.last_event_sequence if existing is not None else 0,
+        )
+
+        if not contest.is_frozen:
+            tx.save_standings(computed)
+            return computed
+
+        if existing is not None:
+            return Standings(
+                contest_id=existing.contest_id,
+                frozen=True,
+                rows=existing.rows,
+                last_event_sequence=existing.last_event_sequence,
+                updated_at=existing.updated_at,
+            )
+
+        return Standings(
+            contest_id=contest.contest_id,
+            frozen=True,
+            rows=[],
+        )
 
 
 class StandingsService:
