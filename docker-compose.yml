@@ -109,6 +109,7 @@ services:
       MAX_RETRY_ATTEMPTS: ${MAX_RETRY_ATTEMPTS:-3}
       RETRY_BASE_DELAY_SECONDS: ${RETRY_BASE_DELAY_SECONDS:-2}
       RETRY_MAX_DELAY_SECONDS: ${RETRY_MAX_DELAY_SECONDS:-30}
+      MAX_DELIVERY_ATTEMPTS: ${MAX_DELIVERY_ATTEMPTS:-5}
     depends_on:
       migrate:
         condition: service_completed_successfully
