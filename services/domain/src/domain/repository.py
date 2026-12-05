@@ -115,6 +115,16 @@ class DomainRepository(ABC):
 
         return recalculate_contest(contest_id, self)
 
+    def freeze_contest(self, contest_id: UUID) -> Standings:
+        from domain.standings_service import freeze_contest
+
+        return freeze_contest(contest_id, self)
+
+    def unfreeze_contest(self, contest_id: UUID) -> Standings:
+        from domain.standings_service import unfreeze_contest
+
+        return unfreeze_contest(contest_id, self)
+
 
 class _InMemoryStandingsTransaction(ContestStandingsTransaction):
     def __init__(self, repo: InMemoryDomainRepository, contest_id: UUID) -> None:
