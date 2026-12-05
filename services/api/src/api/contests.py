@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+from collections.abc import Generator
+from contextlib import contextmanager
 from typing import Any
 from uuid import UUID
 
-from contracts.errors import contest_not_found
+from contracts.errors import contest_not_found, temporarily_unavailable
 from domain.repository import (
     DomainContestNotFoundError,
     DomainRepository,
     InMemoryDomainRepository,
+    StorageUnavailableError,
 )
 from domain.standings_service import (
     freeze_contest,
@@ -45,10 +48,21 @@ def set_domain_repository(repo: DomainRepository) -> None:
     _default_repository = repo
 
 
+@contextmanager
+def _handle_domain_errors() -> Generator[None, None, None]:
+    try:
+        yield
+    except DomainContestNotFoundError:
+        raise contest_not_found() from None
+    except StorageUnavailableError:
+        raise temporarily_unavailable() from None
+
+
 @router.get("/contests")
 def list_contests(repo: DomainRepository = Depends(get_domain_repository)) -> list[dict[str, Any]]:
-    contests = repo.list_contests()
-    return [c.to_dict() for c in contests]
+    with _handle_domain_errors():
+        contests = repo.list_contests()
+        return [c.to_dict() for c in contests]
 
 
 @router.get("/contests/{contest_id}")
@@ -56,10 +70,11 @@ def get_contest_details(
     contest_id: UUID,
     repo: DomainRepository = Depends(get_domain_repository),
 ) -> dict[str, Any]:
-    contest = repo.get_contest(contest_id)
-    if contest is None:
-        raise contest_not_found()
-    return contest.to_dict()
+    with _handle_domain_errors():
+        contest = repo.get_contest(contest_id)
+        if contest is None:
+            raise contest_not_found()
+        return contest.to_dict()
 
 
 @router.get("/contests/{contest_id}/teams")
@@ -67,11 +82,12 @@ def list_contest_teams(
     contest_id: UUID,
     repo: DomainRepository = Depends(get_domain_repository),
 ) -> list[dict[str, Any]]:
-    contest = repo.get_contest(contest_id)
-    if contest is None:
-        raise contest_not_found()
-    teams = repo.list_teams(contest_id)
-    return [t.to_dict() for t in teams]
+    with _handle_domain_errors():
+        contest = repo.get_contest(contest_id)
+        if contest is None:
+            raise contest_not_found()
+        teams = repo.list_teams(contest_id)
+        return [t.to_dict() for t in teams]
 
 
 @router.get("/contests/{contest_id}/problems")
@@ -79,11 +95,12 @@ def list_contest_problems(
     contest_id: UUID,
     repo: DomainRepository = Depends(get_domain_repository),
 ) -> list[dict[str, Any]]:
-    contest = repo.get_contest(contest_id)
-    if contest is None:
-        raise contest_not_found()
-    problems = repo.list_problems(contest_id)
-    return [p.to_dict() for p in problems]
+    with _handle_domain_errors():
+        contest = repo.get_contest(contest_id)
+        if contest is None:
+            raise contest_not_found()
+        problems = repo.list_problems(contest_id)
+        return [p.to_dict() for p in problems]
 
 
 @router.get("/contests/{contest_id}/standings")
@@ -91,21 +108,19 @@ def get_contest_standings(
     contest_id: UUID,
     repo: DomainRepository = Depends(get_domain_repository),
 ) -> dict[str, Any]:
-    contest = repo.get_contest(contest_id)
-    if contest is None:
-        raise contest_not_found()
+    with _handle_domain_errors():
+        contest = repo.get_contest(contest_id)
+        if contest is None:
+            raise contest_not_found()
 
-    saved_standings = repo.get_standings(contest_id)
-    if saved_standings is not None and (
-        saved_standings.rows or not repo.list_teams(contest_id)
-    ):
-        return saved_standings.to_dict()
+        saved_standings = repo.get_standings(contest_id)
+        if saved_standings is not None and (
+            saved_standings.rows or not repo.list_teams(contest_id)
+        ):
+            return saved_standings.to_dict()
 
-    try:
         standings = recalculate_contest(contest_id, repo)
-    except DomainContestNotFoundError:
-        raise contest_not_found() from None
-    return standings.to_dict()
+        return standings.to_dict()
 
 
 @router.post("/contests/{contest_id}/freeze")
@@ -113,11 +128,9 @@ def freeze_contest_standings(
     contest_id: UUID,
     repo: DomainRepository = Depends(get_domain_repository),
 ) -> dict[str, Any]:
-    try:
+    with _handle_domain_errors():
         frozen_standings = freeze_contest(contest_id, repo)
-    except DomainContestNotFoundError:
-        raise contest_not_found() from None
-    return frozen_standings.to_dict()
+        return frozen_standings.to_dict()
 
 
 @router.post("/contests/{contest_id}/unfreeze")
@@ -125,8 +138,6 @@ def unfreeze_contest_standings(
     contest_id: UUID,
     repo: DomainRepository = Depends(get_domain_repository),
 ) -> dict[str, Any]:
-    try:
+    with _handle_domain_errors():
         unfrozen_standings = unfreeze_contest(contest_id, repo)
-    except DomainContestNotFoundError:
-        raise contest_not_found() from None
-    return unfrozen_standings.to_dict()
+        return unfrozen_standings.to_dict()
