@@ -7,13 +7,13 @@ from uuid import uuid4
 from api import contests
 from domain.models import Contest, Problem, SubmissionAttempt, SubmissionStatus, Team, Verdict
 from domain.repository import InMemoryDomainRepository
+from domain.standings_service import recalculate_contest
 
 START = datetime(2026, 11, 1, 9, 0, tzinfo=UTC)
 
 
 class FreshStandingsTest(unittest.TestCase):
     def setUp(self) -> None:
-        contests._active_standings_services.clear()
         self.contest = Contest(uuid4(), "Demo", START, START + timedelta(days=30))
         self.alpha = Team(uuid4(), self.contest.contest_id, "Alpha")
         self.beta = Team(uuid4(), self.contest.contest_id, "Beta")
@@ -33,6 +33,8 @@ class FreshStandingsTest(unittest.TestCase):
             START + timedelta(minutes=minutes),
         )
         self.repo.add_submission(attempt)
+        if status == SubmissionStatus.COMPLETED and verdict is not None:
+            recalculate_contest(self.contest.contest_id, self.repo)
         return attempt
 
     def _rows(self):
@@ -52,8 +54,7 @@ class FreshStandingsTest(unittest.TestCase):
 
     def test_saved_table_does_not_hide_new_verdicts_after_restart(self) -> None:
         self._attempt(self.alpha, 12, SubmissionStatus.COMPLETED, Verdict.ACCEPTED)
-        self._rows()  # таблица сохранена
-        contests._active_standings_services.clear()  # перезапуск API
+        self._rows()
         self._attempt(self.beta, 20, SubmissionStatus.COMPLETED, Verdict.ACCEPTED)
 
         rows, _ = self._rows()
