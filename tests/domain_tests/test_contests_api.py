@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import importlib
 import unittest
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import api.contests as contests_module
@@ -321,3 +321,45 @@ class TestContestsApi(unittest.TestCase):
             list_contests(UnavailableRepository())
         self.assertEqual(unavailable_ctx.exception.http_status, 503)
         self.assertEqual(unavailable_ctx.exception.code, ErrorCode.TEMPORARILY_UNAVAILABLE)
+
+    def test_contest_state_and_404_for_unknown_contest(self) -> None:
+        now = datetime.now(UTC)
+        upcoming = Contest(
+            contest_id=UUID("66666666-6666-6666-6666-666666666661"),
+            name="Upcoming",
+            starts_at=now + timedelta(hours=1),
+            ends_at=now + timedelta(hours=6),
+        )
+        opened = Contest(
+            contest_id=UUID("66666666-6666-6666-6666-666666666662"),
+            name="Open",
+            starts_at=now - timedelta(hours=1),
+            ends_at=now + timedelta(hours=4),
+        )
+        finished = Contest(
+            contest_id=UUID("66666666-6666-6666-6666-666666666663"),
+            name="Finished",
+            starts_at=now - timedelta(hours=6),
+            ends_at=now - timedelta(hours=1),
+        )
+        repo = InMemoryDomainRepository(contests=[upcoming, opened, finished])
+
+        listed = {c["contestId"]: c["state"] for c in list_contests(repo)}
+        self.assertEqual(listed[str(upcoming.contest_id)], "upcoming")
+        self.assertEqual(listed[str(opened.contest_id)], "open")
+        self.assertEqual(listed[str(finished.contest_id)], "finished")
+        self.assertEqual(get_contest_details(opened.contest_id, repo)["state"], "open")
+
+        unknown_id = UUID("00000000-0000-0000-0000-999999999999")
+        for call in (
+            lambda: get_contest_details(unknown_id, repo),
+            lambda: list_contest_teams(unknown_id, repo),
+            lambda: list_contest_problems(unknown_id, repo),
+            lambda: get_contest_standings(unknown_id, repo),
+            lambda: freeze_contest_standings(unknown_id, repo),
+            lambda: unfreeze_contest_standings(unknown_id, repo),
+        ):
+            with self.assertRaises(ApiError) as ctx:
+                call()
+            self.assertEqual(ctx.exception.http_status, 404)
+            self.assertEqual(ctx.exception.code, ErrorCode.CONTEST_NOT_FOUND)
