@@ -363,3 +363,41 @@ class TestContestsApi(unittest.TestCase):
                 call()
             self.assertEqual(ctx.exception.http_status, 404)
             self.assertEqual(ctx.exception.code, ErrorCode.CONTEST_NOT_FOUND)
+
+    def test_list_contests_survives_single_shard_outage_and_returns_503_if_all_down(self) -> None:
+        class DownShardRepository(InMemoryDomainRepository):
+            def get_contest(self, contest_id: UUID) -> Contest | None:
+                raise StorageUnavailableError("shard 1 down")
+
+            def list_contests(self) -> list[Contest]:
+                raise StorageUnavailableError("shard 1 down")
+
+        shard_0 = InMemoryDomainRepository(contests=[self.contest])
+        shard_1_down = DownShardRepository()
+
+        partial_outage_repo = ShardedDomainRepository(
+            shards={0: shard_0, 1: shard_1_down},
+            shard_selector=lambda _cid: 0,
+        )
+        contests_list = list_contests(partial_outage_repo)
+        self.assertEqual(len(contests_list), 1)
+        self.assertEqual(contests_list[0]["contestId"], str(self.contest_id))
+
+        down_contest_id = UUID("77777777-7777-7777-7777-777777777777")
+        partial_for_down_contest = ShardedDomainRepository(
+            shards={0: shard_0, 1: shard_1_down},
+            shard_selector=lambda _cid: 1,
+        )
+        with self.assertRaises(ApiError) as down_contest_ctx:
+            get_contest_details(down_contest_id, partial_for_down_contest)
+        self.assertEqual(down_contest_ctx.exception.http_status, 503)
+        self.assertEqual(down_contest_ctx.exception.code, ErrorCode.TEMPORARILY_UNAVAILABLE)
+
+        all_down_repo = ShardedDomainRepository(
+            shards={0: DownShardRepository(), 1: DownShardRepository()},
+            shard_selector=lambda _cid: 0,
+        )
+        with self.assertRaises(ApiError) as all_down_ctx:
+            list_contests(all_down_repo)
+        self.assertEqual(all_down_ctx.exception.http_status, 503)
+        self.assertEqual(all_down_ctx.exception.code, ErrorCode.TEMPORARILY_UNAVAILABLE)

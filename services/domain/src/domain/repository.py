@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Generator
@@ -32,6 +33,9 @@ except ImportError:
 
     class ContestMigratingError(StorageUnavailableError):
         pass
+
+
+logger = logging.getLogger("domain.repository")
 
 
 class DomainContestNotFoundError(LookupError):
@@ -652,11 +656,24 @@ class ShardedDomainRepository(DomainRepository):
     def _repo_for_contest(self, contest_id: UUID) -> DomainRepository:
         primary_index = self._shard_selector(contest_id)
         primary = self._shards.get(primary_index)
-        if primary is not None and primary.get_contest(contest_id) is not None:
-            return primary
+        last_error: StorageUnavailableError | None = None
+        if primary is not None:
+            try:
+                if primary.get_contest(contest_id) is not None:
+                    return primary
+            except StorageUnavailableError as exc:
+                last_error = exc
         for idx, repo in self._shards.items():
-            if idx != primary_index and repo.get_contest(contest_id) is not None:
-                return repo
+            if idx == primary_index:
+                continue
+            try:
+                if repo.get_contest(contest_id) is not None:
+                    return repo
+            except StorageUnavailableError as exc:
+                if last_error is None:
+                    last_error = exc
+        if last_error is not None:
+            raise last_error
         if primary is not None:
             return primary
         return next(iter(self._shards.values()))
@@ -666,11 +683,24 @@ class ShardedDomainRepository(DomainRepository):
 
     def list_contests(self) -> list[Contest]:
         seen: dict[UUID, Contest] = {}
-        for repo in self._shards.values():
-            for contest in repo.list_contests():
-                owner = self._repo_for_contest(contest.contest_id)
-                owner_contest = owner.get_contest(contest.contest_id)
-                seen[contest.contest_id] = owner_contest or contest
+        available_shards = 0
+        last_error: StorageUnavailableError | None = None
+        for shard_id, repo in self._shards.items():
+            try:
+                contests = repo.list_contests()
+            except StorageUnavailableError as exc:
+                logger.warning("Shard %s unavailable during list_contests: %s", shard_id, exc)
+                last_error = exc
+                continue
+            available_shards += 1
+            for contest in contests:
+                if (
+                    contest.contest_id not in seen
+                    or self._shard_selector(contest.contest_id) == shard_id
+                ):
+                    seen[contest.contest_id] = contest
+        if available_shards == 0 and last_error is not None:
+            raise last_error
         return sorted(seen.values(), key=lambda c: c.starts_at, reverse=True)
 
     def list_teams(self, contest_id: UUID) -> list[Team]:
