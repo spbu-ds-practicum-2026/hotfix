@@ -12,6 +12,10 @@
      
     isFrozen (BOOLEAN, DEFAULT false)  
      
+    migrationState (VARCHAR, DEFAULT 'ACTIVE' — внутреннее поле БД migration\_state: ACTIVE или MIGRATING при переносе шарда)  
+     
+    state (вычисляемое поле ответа API: upcoming, open, finished)  
+     
     Ограничение: Отправки (submissions), полученные до startsAt или после endsAt, должны отклоняться на уровне API с ошибкой CONTEST\_NOT\_OPEN.  
      
    1.2. Team (Команда)  
@@ -38,7 +42,7 @@
      
     memoryLimitKb (INT)  
      
-    testConfigRef (VARCHAR)  
+    testConfigReference (VARCHAR)  
      
     Ограничение: Код задачи (code) обязан быть уникальным внутри одного contestId. Ссылка на несуществующую задачу возвращает PROBLEM\_NOT\_FOUND.  
      
@@ -56,8 +60,10 @@
      
     updated\_at (TIMESTAMPTZ) — время последнего обновления  
      
+    Синхронизация: Пересчёт (recalculate\_contest), включение и снятие заморозки выполняются в одной транзакции под блокировкой строки SELECT ... FROM standings WHERE contest\_id = :cid FOR UPDATE (при migration\_state = 'MIGRATING' выбрасывается ContestMigratingError).  
+     
 2. Связь со смежными компонентами  
      
    Все API-ответы должны использовать camelCase для ключей (например, contestId), несмотря на snake\_case в базе данных (contest\_id).  
      
-   Сервис проверки (worker) должен получать лимиты (timeLimitMs, memoryLimitKb) и testConfigRef из сущности Problem для отправки их в Judge0.
+   Сервис проверки (worker) должен получать лимиты (timeLimitMs, memoryLimitKb) и testConfigReference из сущности Problem для отправки их в Judge0.

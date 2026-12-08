@@ -12,7 +12,107 @@ from domain.models import (
     Team,
     Verdict,
 )
+from domain.repository import DomainRepository
 from domain.scoring import compute_standings
+
+
+def _group_by_team(
+    attempts: list[SubmissionAttempt],
+) -> dict[UUID, list[SubmissionAttempt]]:
+    by_team: dict[UUID, list[SubmissionAttempt]] = {}
+    for attempt in attempts:
+        by_team.setdefault(attempt.team_id, []).append(attempt)
+    return by_team
+
+
+def recalculate_contest(contest_id: UUID, repo: DomainRepository) -> Standings:
+    with repo.lock_contest_standings(contest_id) as tx:
+        contest = tx.contest
+        existing = tx.get_standings()
+        teams = tx.list_teams()
+        problems = tx.list_problems()
+        completed_attempts = tx.list_completed_submissions()
+
+        computed = compute_standings(
+            contest=contest,
+            teams=teams,
+            problems=problems,
+            attempts_by_team=_group_by_team(completed_attempts),
+            frozen=contest.is_frozen,
+            last_event_sequence=existing.last_event_sequence if existing is not None else 0,
+        )
+
+        if not contest.is_frozen:
+            tx.save_standings(computed)
+            return computed
+
+        if existing is not None:
+            return Standings(
+                contest_id=existing.contest_id,
+                frozen=True,
+                rows=existing.rows,
+                last_event_sequence=existing.last_event_sequence,
+                updated_at=existing.updated_at,
+            )
+
+        return Standings(
+            contest_id=contest.contest_id,
+            frozen=True,
+            rows=[],
+        )
+
+
+def freeze_contest(contest_id: UUID, repo: DomainRepository) -> Standings:
+    with repo.lock_contest_standings(contest_id) as tx:
+        contest = tx.contest
+        existing = tx.get_standings()
+        teams = tx.list_teams()
+
+        if contest.is_frozen and existing is not None and (existing.rows or not teams):
+            if not existing.frozen:
+                tx.set_freeze(True)
+                return Standings(
+                    contest_id=existing.contest_id,
+                    frozen=True,
+                    rows=existing.rows,
+                    last_event_sequence=existing.last_event_sequence,
+                    updated_at=existing.updated_at,
+                )
+            return existing
+
+        problems = tx.list_problems()
+        completed_attempts = tx.list_completed_submissions()
+        frozen_standings = compute_standings(
+            contest=contest,
+            teams=teams,
+            problems=problems,
+            attempts_by_team=_group_by_team(completed_attempts),
+            frozen=True,
+            last_event_sequence=existing.last_event_sequence if existing is not None else 0,
+        )
+        tx.set_freeze(True)
+        tx.save_standings(frozen_standings)
+        return frozen_standings
+
+
+def unfreeze_contest(contest_id: UUID, repo: DomainRepository) -> Standings:
+    with repo.lock_contest_standings(contest_id) as tx:
+        existing = tx.get_standings()
+        teams = tx.list_teams()
+        problems = tx.list_problems()
+        completed_attempts = tx.list_completed_submissions()
+
+        tx.set_freeze(False)
+        unfrozen_standings = compute_standings(
+            contest=tx.contest,
+            teams=teams,
+            problems=problems,
+            attempts_by_team=_group_by_team(completed_attempts),
+            frozen=False,
+            last_event_sequence=existing.last_event_sequence if existing is not None else 0,
+        )
+        tx.save_standings(unfrozen_standings)
+        return unfrozen_standings
 
 
 class StandingsService:
@@ -118,7 +218,7 @@ class StandingsService:
             problem_id=problem_id,
             status=SubmissionStatus.COMPLETED,
             verdict=verdict,
-            created_at=submitted_at,
+            submitted_at=submitted_at,
         )
         self.attempts.append(attempt)
         self.processed_event_ids.add(event_id)

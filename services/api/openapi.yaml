@@ -516,7 +516,7 @@ components:
 
     Contest:
       type: object
-      required: [contestId, name, startsAt, endsAt, isFrozen]
+      required: [contestId, name, startsAt, endsAt, isFrozen, state]
       properties:
         contestId:
           type: string
@@ -531,6 +531,9 @@ components:
           format: date-time
         isFrozen:
           type: boolean
+        state:
+          type: string
+          enum: [upcoming, open, finished]
 
     Team:
       type: object

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 from uuid import UUID
@@ -40,6 +40,10 @@ class SubmissionStatus(str, Enum):
     SYSTEM_ERROR = "SYSTEM_ERROR"
 
 
+def _as_utc(value: datetime) -> datetime:
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
 @dataclass(frozen=True, slots=True)
 class Contest:
     contest_id: UUID
@@ -47,6 +51,7 @@ class Contest:
     starts_at: datetime
     ends_at: datetime
     is_frozen: bool = False
+    migration_state: str = "ACTIVE"
 
     def is_active(self, now: datetime) -> bool:
         return self.starts_at <= now < self.ends_at
@@ -54,13 +59,22 @@ class Contest:
     def is_closed(self, now: datetime) -> bool:
         return now >= self.ends_at
 
-    def to_dict(self) -> dict[str, Any]:
+    def state(self, now: datetime | None = None) -> str:
+        current = _as_utc(now) if now is not None else datetime.now(UTC)
+        if current < _as_utc(self.starts_at):
+            return "upcoming"
+        if current >= _as_utc(self.ends_at):
+            return "finished"
+        return "open"
+
+    def to_dict(self, now: datetime | None = None) -> dict[str, Any]:
         return {
             "contestId": str(self.contest_id),
             "name": self.name,
             "startsAt": self.starts_at.isoformat().replace("+00:00", "Z"),
             "endsAt": self.ends_at.isoformat().replace("+00:00", "Z"),
             "isFrozen": self.is_frozen,
+            "state": self.state(now),
         }
 
 
@@ -108,7 +122,7 @@ class SubmissionAttempt:
     problem_id: UUID
     status: SubmissionStatus
     verdict: Verdict | None
-    created_at: datetime
+    submitted_at: datetime
 
 
 @dataclass(frozen=True, slots=True)
