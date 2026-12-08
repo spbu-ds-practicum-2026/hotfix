@@ -50,15 +50,32 @@ class OutboxPublisher:
                     )
                 except BrokerUnavailableError as error:
                     await source.record_outbox_publish_failure(event.event_id, str(error))
-                    logger.warning("broker unavailable eventId=%s: %s", event.event_id, error)
+                    logger.warning(
+                        "broker unavailable eventId=%s submissionId=%s routingKey=%s: %s",
+                        event.event_id,
+                        getattr(event, "submission_id", None),
+                        event.routing_key,
+                        error,
+                    )
                     return published
                 if not confirmed:
                     await source.record_outbox_publish_failure(
                         event.event_id, "no publisher confirm"
                     )
-                    logger.warning("no confirm eventId=%s", event.event_id)
+                    logger.warning(
+                        "no confirm eventId=%s submissionId=%s routingKey=%s",
+                        event.event_id,
+                        getattr(event, "submission_id", None),
+                        event.routing_key,
+                    )
                     continue
                 await source.mark_outbox_event_published(event.event_id)
+                logger.info(
+                    "published eventId=%s submissionId=%s routingKey=%s",
+                    event.event_id,
+                    getattr(event, "submission_id", None),
+                    event.routing_key,
+                )
                 published += 1
         return published
 

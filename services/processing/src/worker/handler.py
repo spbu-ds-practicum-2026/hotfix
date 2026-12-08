@@ -129,6 +129,14 @@ class SubmissionHandler:
             )
             return AckDecision.ACK
 
+        logger.info(
+            "claimed submissionId=%s eventId=%s attemptId=%s fencingToken=%s attempt=%s",
+            submission_id,
+            delivery.message_id,
+            claim.attempt_id,
+            claim.fencing_token,
+            claim.attempt_count,
+        )
         data = await self._store.load_for_judging(submission_id)
         if data is None:
             await self._fail_permanently(delivery, claim, "submission data not found")
@@ -138,8 +146,9 @@ class SubmissionHandler:
             verdict = await self._run_judge(claim, data)
         except LeaseLostError:
             logger.warning(
-                "lease lost submissionId=%s attemptId=%s fencingToken=%s",
+                "lease lost submissionId=%s eventId=%s attemptId=%s fencingToken=%s",
                 submission_id,
+                delivery.message_id,
                 claim.attempt_id,
                 claim.fencing_token,
             )
@@ -153,15 +162,17 @@ class SubmissionHandler:
         )
         if outcome is WriteResultOutcome.STALE_TOKEN:
             logger.warning(
-                "stale result dropped submissionId=%s attemptId=%s fencingToken=%s",
+                "stale result dropped submissionId=%s eventId=%s attemptId=%s fencingToken=%s",
                 submission_id,
+                delivery.message_id,
                 claim.attempt_id,
                 claim.fencing_token,
             )
         else:
             logger.info(
-                "result written submissionId=%s attemptId=%s fencingToken=%s verdict=%s",
+                "result written submissionId=%s eventId=%s attemptId=%s fencingToken=%s verdict=%s",
                 submission_id,
+                delivery.message_id,
                 claim.attempt_id,
                 claim.fencing_token,
                 verdict.value,
@@ -205,10 +216,13 @@ class SubmissionHandler:
             claim.submission_id, claim.fencing_token, reason, next_attempt_at
         )
         logger.warning(
-            "retry scheduled=%s submissionId=%s attemptId=%s attempt=%s reason=%s",
+            "retry scheduled=%s submissionId=%s eventId=%s attemptId=%s fencingToken=%s "
+            "attempt=%s reason=%s",
             marked,
             claim.submission_id,
+            delivery.message_id,
             claim.attempt_id,
+            claim.fencing_token,
             claim.attempt_count,
             reason,
         )
@@ -222,9 +236,12 @@ class SubmissionHandler:
         if not marked:
             return
         logger.error(
-            "system error submissionId=%s attemptId=%s attempts=%s reason=%s",
+            "system error submissionId=%s eventId=%s attemptId=%s fencingToken=%s "
+            "attempts=%s reason=%s",
             claim.submission_id,
+            delivery.message_id,
             claim.attempt_id,
+            claim.fencing_token,
             claim.attempt_count,
             reason,
         )

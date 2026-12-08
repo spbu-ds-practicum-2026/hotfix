@@ -24,6 +24,12 @@ class Watchdog:
             self._settings.outbox_batch_size, self._settings.max_retry_attempts
         )
         requeued = await self._store.enqueue_due_retries(self._settings.outbox_batch_size)
+        for affected in recovered:
+            logger.info(
+                "watchdog recovered submissionId=%s status=%s",
+                affected.submission_id,
+                affected.status.value,
+            )
         if recovered or requeued:
             logger.info("watchdog recovered=%s requeued=%s", len(recovered), requeued)
         return len(recovered), requeued
