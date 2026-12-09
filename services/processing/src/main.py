@@ -1,5 +1,4 @@
 import asyncio
-import functools
 import logging
 import signal
 from uuid import uuid4
@@ -8,7 +7,7 @@ import aio_pika
 from config import ConfigError, load_settings
 from domain.repository import (
     ContestMigratingError,
-    ContestNotFoundError,
+    DomainContestNotFoundError,
     ShardedDomainRepository,
     SqlDomainRepository,
 )
@@ -21,7 +20,6 @@ from rabbitmq.topology import declare_topology
 from sqlalchemy import create_engine
 from sqlalchemy.exc import InterfaceError, OperationalError
 from standings.handler import VerdictEventHandler
-from standings.recalculation import recalculate_contest
 from storage.repositories import StorageUnavailableError
 from storage.shard_router.router import ShardRouter
 from worker.handler import SubmissionHandler
@@ -83,12 +81,12 @@ async def main() -> None:
         shard_selector=shard_router.shard_for_contest,
     )
     verdict_handler = VerdictEventHandler(
-        functools.partial(recalculate_contest, domain_repository),
+        domain_repository.recalculate_contest,
         dead_letters,
         retryable_errors=(
             StorageUnavailableError,
             ContestMigratingError,
-            ContestNotFoundError,
+            DomainContestNotFoundError,
             OperationalError,
             InterfaceError,
         ),
