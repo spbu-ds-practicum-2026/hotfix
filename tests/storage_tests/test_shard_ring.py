@@ -82,3 +82,21 @@ def test_shard_index_is_pinned_for_known_contests():
         1,
         1,
     ]
+
+
+def test_storage_settings_accept_active_shards_with_a_gap():
+    from storage.config import load_settings
+
+    env = {"ACTIVE_SHARDS": "0,2", "POSTGRES_SHARD_1_HOST": ""}
+    for shard in (0, 2):
+        prefix = f"POSTGRES_SHARD_{shard}"
+        env.update({
+            f"{prefix}_HOST": "localhost",
+            f"{prefix}_PORT": str(5433 + shard),
+            f"{prefix}_DB": "verdict",
+            f"{prefix}_USER": "verdict",
+            f"{prefix}_PASSWORD": "test",
+        })
+    settings = load_settings(env)
+    assert settings.active_shards == (0, 2)
+    assert set(settings.shards) == {0, 2}

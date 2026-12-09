@@ -307,7 +307,7 @@ async def _seed_submissions(connection: AsyncConnection, contest: SeedContest) -
     for item in SEED_SUBMISSIONS:
         submission_id = seed_ids.submission_id_for(item.name)
         trace_id = seed_ids.trace_id_for(item.name)
-        created_at = CONTEST_STARTS_AT + timedelta(minutes=item.minutes_after_start)
+        created_at = contest.starts_at + timedelta(minutes=item.minutes_after_start)
         finished_at = created_at + timedelta(seconds=5)
         inserted["submissions"] += (
             await connection.execute(

@@ -1,15 +1,15 @@
 # VERDICT — модель данных (хранилище)
 
-Версия 1.0 · владелец: №1 (Backend/Data) · миграция: `services/storage/migrations/versions/0001_initial_schema.py`
+Схема PostgreSQL после миграций [0001](../storage/migrations/versions/0001_initial_schema.py) и [0002](../storage/migrations/versions/0002_migration_state_and_submitted_at.py).
 
 ## 1. Общие правила
 
 - Идентификаторы везде `UUID`.
 - Время: `TIMESTAMPTZ`, значения в UTC; в API и событиях ISO 8601 с `Z`.
 - Таблицы и колонки: `snake_case`, таблицы во множественном числе. В JSON те же поля отдаются в `camelCase`.
-- Суффиксы единиц `_ms` (миллисекунды) и `_kb` (килобайты) допустимы в колонках. Этого пункта пока нет в разделе 9 соглашения об именах, его нужно добавить PR'ом.
-- Статусы и вердикты хранятся как `VARCHAR` с `CHECK`, а не как PostgreSQL ENUM: добавить значение в CHECK проще, чем изменить тип.
-- Все данные одного соревнования лежат на одном шарде, поэтому внешние ключи между таблицами работают без ограничений.
+- Суффиксы `_ms` и `_kb` обозначают миллисекунды и килобайты.
+- Статусы, вердикты и состояние миграции хранятся как `VARCHAR` с ограничениями `CHECK`.
+- Данные одного соревнования размещены вместе. Внешние ключи и транзакции локальны для шарда.
 
 ## 2. ER-диаграмма
 
@@ -28,7 +28,8 @@ erDiagram
               varchar name
               timestamptz starts_at
               timestamptz ends_at
-              boolean is_frozen }
+              boolean is_frozen
+              varchar migration_state }
     teams { uuid team_id PK
             uuid contest_id FK
             varchar name }
@@ -55,12 +56,13 @@ erDiagram
                   uuid worker_id
                   timestamptz next_attempt_at
                   text last_error
+                  timestamptz submitted_at
                   timestamptz created_at
                   timestamptz updated_at }
-    idempotency_keys { uuid team_id PK
+    idempotency_keys { uuid team_id PK, FK
                        uuid idempotency_key PK
                        varchar payload_hash
-                       uuid submission_id FK
+                       uuid submission_id FK, UK
                        timestamptz created_at }
     outbox_events { uuid event_id PK
                     uuid submission_id FK
@@ -73,7 +75,7 @@ erDiagram
                     timestamptz published_at
                     int attempt_count
                     text last_error }
-    standings { uuid contest_id PK
+    standings { uuid contest_id PK, FK
                 boolean is_frozen
                 jsonb rows
                 bigint last_event_sequence
@@ -84,13 +86,13 @@ erDiagram
 
 | Сущность | Таблица | Владелец логики | Примечание |
 |---|---|---|---|
-| Соревнование | `contests` | №3 | `is_frozen` — флаг заморозки рейтинга |
+| Соревнование | `contests` | №3 | `is_frozen` — флаг заморозки, `migration_state` — `ACTIVE` или `MIGRATING` |
 | Команда | `teams` | №3 | принадлежит ровно одному соревнованию |
 | Задача | `problems` | №3 | лимиты и `test_config_reference` читает worker №2 для Judge0 |
-| Отправка и её состояние | `submissions` | №1 / №2 | статус, вердикт, `sequence`, lease и `fencing_token` |
+| Отправка и её состояние | `submissions` | №1 / №2 | `submitted_at` используется в ICPC, состояние включает статус, вердикт, `sequence`, аренду и `fencing_token` |
 | Защита от дублей POST | `idempotency_keys` | №1 / №2 | ключ `(team_id, idempotency_key)` |
 | События для RabbitMQ | `outbox_events` | №1 / №2 | см. `outbox.md` |
-| Кэш рейтинга | `standings` | №3 | запрошена в domain-model-v3 |
+| Снимок турнирной таблицы | `standings` | №3 | строка на контест с `rows` в JSONB и флагом заморозки |
 
 Отдельной таблицы `SubmissionAttempt/Lease` нет: lease и счётчик попыток помещаются в колонки `submissions` (`lease_until`, `worker_id`, `attempt_count`, `fencing_token`). История попыток сценариями курса не требуется.
 
@@ -99,6 +101,7 @@ erDiagram
 | Таблица | Ограничение | Зачем |
 |---|---|---|
 | `contests` | `ends_at > starts_at` | корректный интервал |
+| `contests` | `migration_state IN ('ACTIVE', 'MIGRATING')`, по умолчанию `ACTIVE` | блокировка записи при переносе |
 | `teams` | `UNIQUE (contest_id, team_id)` | цель составного FK из `submissions` |
 | `problems` | `UNIQUE (contest_id, code)` | код задачи уникален внутри соревнования |
 | `problems` | `UNIQUE (contest_id, problem_id)`, `time_limit_ms > 0`, `memory_limit_kb > 0` | составной FK и разумные лимиты |
@@ -116,25 +119,23 @@ erDiagram
 | `idempotency_keys` | FK на `submissions` — `DEFERRABLE INITIALLY DEFERRED` | см. `outbox.md`, порядок вставок |
 
 Триггер `trg_submissions_set_updated_at` обновляет `updated_at` при любом `UPDATE submissions`.
+Миграция 0002 присваивает существующим посылкам `submitted_at = created_at` и заполняет отсутствующие строки `standings`. Seed создаёт строку вместе с контестом. Доменный репозиторий блокирует её через `SELECT … FOR UPDATE` и проверяет `migration_state` в той же транзакции. При `MIGRATING` пересчёт и заморозка получают `ContestMigratingError`.
 
 ## 5. Индексы
 
 | Индекс | Для чего |
 |---|---|
 | `ix_submissions_contest_id_status` | поиск отправок соревнования по статусу (очередь, зависшие) |
-| `ix_submissions_contest_id_team_id_problem_id_created_at` | пересчёт standings: попытки команды по задаче в порядке отправки |
+| `ix_submissions_contest_id_team_id_problem_id_created_at` | поиск попыток команды по задаче, в ключе индекса используется `created_at` |
+| `ix_submissions_processing_lease_until` | Watchdog ищет истёкшие аренды посылок в `PROCESSING` |
+| `ix_submissions_retrying_next_attempt_at` | Watchdog ищет наступившие повторы в `RETRYING` |
 | `ix_outbox_events_unpublished_created_at` (частичный, `WHERE published_at IS NULL`) | publisher читает только неопубликованные события, индекс остаётся маленьким |
 | `ix_outbox_events_submission_id` | события конкретной отправки |
 | уникальные ограничения и PK | создают индексы автоматически |
 
-## 6. Расхождения между документами команды (нужно решить)
+## 6. Поля на границах сервисов
 
-| # | Вопрос | Что сделано в схеме |
-|---|---|---|
-| 1 | Язык: в API `"cpp"` (контракт, п. 5.1), в БД `CPP` (data-model №1 v0) | в БД `CPP`; граница API преобразует `cpp ↔ CPP` |
-| 2 | `testConfigRef` (domain-model) против `test_config_reference` (data-model) | `test_config_reference`: соглашение запрещает сокращения |
-| 3 | `submittedAt` обязателен в `submission.verdict.v1` (icpc-scoring-v2), в контракте v1.0 его нет | поле добавлено в билдер события; значение берётся из `submissions.created_at`. Контракт нужно обновить PR'ом |
-| 4 | `attemptId` есть в событиях, но колонки для него нет (только `attempt_count`) | `attemptId` генерируется при создании события и нигде не хранится. Нужно решить, считать ли его идентификатором попытки |
-| 5 | `standings.last_event_sequence` — один счётчик на соревнование, а `sequence` ведётся по каждой отправке отдельно | таблица создана как просил №3, но дедупликация по одному числу не работает; нужна таблица обработанных событий или карта `submissionId → sequence` |
-| 6 | В задании день 2 упомянут статус `PENDING` | не используется: в контракте утверждён набор из пяти статусов |
-| 7 | `shard = hash(contestId) % 2` (контракт) против consistent hashing с virtual nodes (задание) | см. `storage-adr.md` |
+- API принимает язык `cpp`, в БД хранится `CPP`.
+- `submittedAt` в `submission.verdict.v1` берётся из `submissions.submitted_at`. Домен упорядочивает попытки по `submitted_at` и `submission_id`.
+- `attemptId` для логов worker вычисляется из `submission_id` и `fencing_token` при захвате. Поля событий описаны в [Transactional Outbox](outbox.md).
+- `sequence` относится к отдельной посылке. Домен пересчитывает таблицу по сохранённым вердиктам, поэтому дубли и перестановка событий дают тот же результат.

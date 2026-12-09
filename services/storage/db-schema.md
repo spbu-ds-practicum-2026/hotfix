@@ -1,6 +1,6 @@
 # VERDICT — схема БД и хранилище (владелец: №1)
 
-Версия 1.1 · источник правды — `docs/tr.md` (при расхождении приоритет у ТР).
+Версия 1.1
 Миграции: `services/storage/migrations/versions/0001_initial_schema.py`, `0002_migration_state_and_submitted_at.py`.
 Каждый шард содержит одинаковую схему; контест лежит на одном шарде целиком.
 
@@ -45,19 +45,25 @@ QUEUED ──claim──▶ PROCESSING ──write_result──▶ COMPLETED (+ 
 
 * `ACTIVE_SHARDS=postgres_shard_0,postgres_shard_1`, `SHARD_VIRTUAL_NODES=128` — одинаково во всех сервисах.
 * Владелец контеста: consistent hashing (SHA-256, виртуальные узлы) по `contestId`. Размещение совпадает с прежним `shard_index_for_contest`.
-* Роутер (`ShardRouter`): владелец по текущему кольцу; если контеста там нет — поиск на остальных шардах. Посылка по `submissionId` ищется перебором шардов; при двух копиях берётся копия на шарде-владельце.
+* Роутер (`ShardRouter`) предпочитает активную копию контеста, а при одинаковом состоянии копий — владельца по кольцу. Посылка по `submissionId` ищется перебором настроенных шардов.
 * `MIGRATING`: отправки → `ContestMigratingError` (HTTP 503 `TEMPORARILY_UNAVAILABLE`); claim → `ContestMigratingError` (NACK с задержкой); запись результата / продление аренды / retry → `stale_token` / `false`; Watchdog пропускает контест; чтение доступно.
 * Rebalancer (`python -m storage.cli rebalance add-shard N | remove-shard N [--dry-run]`): MIGRATING на старом шарде → копирование всех строк контеста одной транзакцией → ACTIVE на новом → удаление на старом. Уже скопированный контест повторно не копируется (только удаление), поэтому повторный запуск безопасен и не теряет и не дублирует данные. В конце печатается новое `ACTIVE_SHARDS`.
 
-## Интерфейс хранилища (для №2 и №3)
+## Интерфейс хранилища 
 
-`ShardRouter.from_environment()`, `repository_for_contest(contest_id)`, `contest_repository_for(contest_id)`, `all_repositories()`, `find_repository_for_submission(submission_id)`, `shard_for_contest(contest_id)`, `dispose()`.
+`ShardRouter.from_environment()`, `repository_for_contest(contest_id)`, `contest_repository_for(contest_id)`, `all_repositories()`, `get_submission_by_id(submission_id)`, `find_repository_for_submission(submission_id)`, `shard_for_contest(contest_id)`, `dispose()`.
 
 `SubmissionRepository`: `create_submission_with_outbox`, `get_submission_by_id`, `get_pending_outbox_events`, `mark_outbox_event_published`, `record_outbox_publish_failure`, `claim_submission`, `extend_lease`, `write_result`, `mark_retrying`, `mark_system_error`, `recover_expired`, `enqueue_due_retries`, `load_for_judging`.
 
 `ContestRepository`: `get_contest_schedule`, `contest_exists`, `list_contests`, `list_teams`, `list_problems`.
 
-Ошибки: `StorageUnavailableError` (503) ← `ContestMigratingError`, `ContestUnavailableError`; `IdempotencyKeyReusedError` (409); `ReferenceNotFoundError("team"|"problem")` (404); `DuplicateRecordError`.
+Для записей standings используется `SqlDomainRepository.lock_contest_standings(contest_id)`: одна транзакция с `SELECT … FOR UPDATE` по строке таблицы и проверкой `migration_state`.
+
+Ошибки при приёме посылки:
+
+- `ContestNotFoundError`, `TeamNotFoundError`, `ProblemNotFoundError` → `404`.
+- `ContestNotOpenError`, `IdempotencyKeyReusedError` → `409`.
+- `StorageUnavailableError`, включая `ContestMigratingError` и `ContestUnavailableError`, → `503`.
 
 ## Команды
 

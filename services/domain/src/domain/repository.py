@@ -305,12 +305,16 @@ def _parse_standings_row(row: Any) -> Standings:
 
 @contextmanager
 def _translate_sql_errors() -> Generator[None, None, None]:
-    from sqlalchemy.exc import InterfaceError, OperationalError
+    from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
 
     try:
         yield
     except (OperationalError, InterfaceError, OSError) as exc:
         raise StorageUnavailableError(f"Database unavailable: {exc}") from exc
+    except DBAPIError as exc:
+        if exc.connection_invalidated:
+            raise StorageUnavailableError(f"Database connection lost: {exc}") from exc
+        raise
 
 
 class _SqlStandingsTransaction(ContestStandingsTransaction):
@@ -555,43 +559,12 @@ class SqlDomainRepository(DomainRepository):
             return _parse_standings_row(row)
 
     def save_standings(self, standings: Standings) -> None:
-        from sqlalchemy import text
-
-        sql = text(
-            """
-            INSERT INTO standings (contest_id, is_frozen, rows, last_event_sequence, updated_at)
-            VALUES (:cid, :frozen, CAST(:rows AS jsonb), :seq, now())
-            ON CONFLICT (contest_id) DO UPDATE SET
-                is_frozen = EXCLUDED.is_frozen,
-                rows = EXCLUDED.rows,
-                last_event_sequence = EXCLUDED.last_event_sequence,
-                updated_at = now()
-            """
-        )
-        rows_json = json.dumps([r.to_dict() for r in standings.rows])
-        with _translate_sql_errors(), self.engine.begin() as conn:
-            conn.execute(
-                sql,
-                {
-                    "cid": standings.contest_id,
-                    "frozen": standings.frozen,
-                    "rows": rows_json,
-                    "seq": standings.last_event_sequence,
-                },
-            )
+        with self.lock_contest_standings(standings.contest_id) as tx:
+            tx.save_standings(standings)
 
     def set_contest_freeze(self, contest_id: UUID, is_frozen: bool) -> None:
-        from sqlalchemy import text
-
-        with _translate_sql_errors(), self.engine.begin() as conn:
-            conn.execute(
-                text("UPDATE contests SET is_frozen = :frozen WHERE contest_id = :cid"),
-                {"cid": contest_id, "frozen": is_frozen},
-            )
-            conn.execute(
-                text("UPDATE standings SET is_frozen = :frozen WHERE contest_id = :cid"),
-                {"cid": contest_id, "frozen": is_frozen},
-            )
+        with self.lock_contest_standings(contest_id) as tx:
+            tx.set_freeze(is_frozen)
 
     @contextmanager
     def lock_contest_standings(
@@ -610,7 +583,7 @@ class SqlDomainRepository(DomainRepository):
         )
         select_contest_sql = text(
             "SELECT contest_id, name, starts_at, ends_at, is_frozen, migration_state "
-            "FROM contests WHERE contest_id = :cid"
+            "FROM contests WHERE contest_id = :cid FOR SHARE"
         )
         with _translate_sql_errors(), self.engine.begin() as conn:
             conn.execute(ensure_standings_sql, {"cid": contest_id})
@@ -657,21 +630,31 @@ class ShardedDomainRepository(DomainRepository):
         primary_index = self._shard_selector(contest_id)
         primary = self._shards.get(primary_index)
         last_error: StorageUnavailableError | None = None
+        migrating: DomainRepository | None = None
         if primary is not None:
             try:
-                if primary.get_contest(contest_id) is not None:
-                    return primary
+                contest = primary.get_contest(contest_id)
+                if contest is not None:
+                    if contest.migration_state == "ACTIVE":
+                        return primary
+                    migrating = primary
             except StorageUnavailableError as exc:
                 last_error = exc
         for idx, repo in self._shards.items():
             if idx == primary_index:
                 continue
             try:
-                if repo.get_contest(contest_id) is not None:
-                    return repo
+                contest = repo.get_contest(contest_id)
+                if contest is not None:
+                    if contest.migration_state == "ACTIVE":
+                        return repo
+                    if migrating is None:
+                        migrating = repo
             except StorageUnavailableError as exc:
                 if last_error is None:
                     last_error = exc
+        if migrating is not None:
+            return migrating
         if last_error is not None:
             raise last_error
         if primary is not None:
@@ -683,6 +666,7 @@ class ShardedDomainRepository(DomainRepository):
 
     def list_contests(self) -> list[Contest]:
         seen: dict[UUID, Contest] = {}
+        preferred: dict[UUID, tuple[bool, bool]] = {}
         available_shards = 0
         last_error: StorageUnavailableError | None = None
         for shard_id, repo in self._shards.items():
@@ -694,11 +678,13 @@ class ShardedDomainRepository(DomainRepository):
                 continue
             available_shards += 1
             for contest in contests:
-                if (
-                    contest.contest_id not in seen
-                    or self._shard_selector(contest.contest_id) == shard_id
-                ):
+                priority = (
+                    contest.migration_state == "ACTIVE",
+                    self._shard_selector(contest.contest_id) == shard_id,
+                )
+                if contest.contest_id not in seen or priority > preferred[contest.contest_id]:
                     seen[contest.contest_id] = contest
+                    preferred[contest.contest_id] = priority
         if available_shards == 0 and last_error is not None:
             raise last_error
         return sorted(seen.values(), key=lambda c: c.starts_at, reverse=True)

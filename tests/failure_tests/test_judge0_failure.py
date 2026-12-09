@@ -98,7 +98,7 @@ def _delivery() -> Delivery:
 
     return Delivery(
         message_id=uuid4(),
-        body=json.dumps({"submissionId": str(SUBMISSION_ID)}),
+        body=json.dumps({"schemaVersion": 1, "submissionId": str(SUBMISSION_ID)}),
     )
 
 

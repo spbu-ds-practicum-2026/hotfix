@@ -7,6 +7,7 @@ from uuid import UUID
 
 from contracts.errors import contest_not_found, temporarily_unavailable
 from domain.repository import (
+    ContestMigratingError,
     DomainContestNotFoundError,
     DomainRepository,
     InMemoryDomainRepository,
@@ -119,8 +120,12 @@ def get_contest_standings(
         ):
             return saved_standings.to_dict()
 
-        standings = recalculate_contest(contest_id, repo)
-        return standings.to_dict()
+        try:
+            return recalculate_contest(contest_id, repo).to_dict()
+        except ContestMigratingError:
+            if saved_standings is None:
+                raise
+            return saved_standings.to_dict()
 
 
 @router.post("/contests/{contest_id}/freeze")

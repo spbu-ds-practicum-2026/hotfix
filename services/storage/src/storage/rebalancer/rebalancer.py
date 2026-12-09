@@ -117,8 +117,17 @@ class Rebalancer:
 
     async def rebalance(self, target_shards: list[int], *, dry_run: bool = False) -> RebalanceReport:
         new_ring = ShardRing(target_shards, self.settings.virtual_nodes)
-        moves: list[MoveResult] = []
-        unchanged = 0
+        if dry_run:
+            return await self._execute_plan(new_ring, dry_run=True)
+        coordinator = self.router.configured_shard_ids[0]
+        async with self.router.engine(coordinator).begin() as lock_connection:
+            if not await lock_connection.scalar(text("SELECT pg_try_advisory_xact_lock(1447380036, 1)")):
+                raise RebalanceError("Перебалансировка уже выполняется")
+            return await self._execute_plan(new_ring, dry_run=False)
+
+    async def _execute_plan(self, new_ring: ShardRing, *, dry_run: bool) -> RebalanceReport:
+        planned: list[MoveResult] = []
+        unchanged: set[UUID] = set()
         for source in self.router.configured_shard_ids:
             async with self.router.engine(source).connect() as connection:
                 contest_ids = [
@@ -130,13 +139,14 @@ class Rebalancer:
             for contest_id in contest_ids:
                 target = new_ring.owner(contest_id)
                 if target == source:
-                    unchanged += 1
-                    continue
-                if dry_run:
-                    moves.append(MoveResult(contest_id, source, target, "planned"))
+                    unchanged.add(contest_id)
                 else:
-                    moves.append(await self._move_contest(contest_id, source, target))
-        return RebalanceReport(tuple(sorted(target_shards)), moves, unchanged)
+                    planned.append(MoveResult(contest_id, source, target, "planned"))
+        unchanged.difference_update(move.contest_id for move in planned)
+        moves = planned if dry_run else [
+            await self._move_contest(move.contest_id, move.source, move.target) for move in planned
+        ]
+        return RebalanceReport(new_ring.shard_ids, moves, len(unchanged))
 
     # ------------------------------------------------------------------ перенос одного контеста
 
@@ -153,7 +163,13 @@ class Rebalancer:
             ).first() is not None
 
         if already_copied:
-            # Копия уже закоммичена целиком (копирование атомарно): только активируем её и чистим источник.
+            async with source_engine.connect() as connection:
+                state = await connection.scalar(
+                    text("SELECT migration_state FROM contests WHERE contest_id = :contest_id"), parameters
+                )
+            if state != "MIGRATING":
+                raise RebalanceError(f"Контест {contest_id}: источник активен при наличии копии на приёмнике")
+            # Копия уже закоммичена целиком. Активируем её и чистим источник, сохраняя новые записи.
             async with target_engine.begin() as connection:
                 await self._set_state(connection, contest_id, "ACTIVE")
             await self._delete_from_source(source, contest_id)
@@ -181,6 +197,11 @@ class Rebalancer:
         return MoveResult(contest_id, source, target, "copied_and_deleted", copied)
 
     async def _set_state(self, connection: AsyncConnection, contest_id: UUID, state: str) -> None:
+        # Тот же порядок блокировок, что при freeze и пересчёте standings.
+        await connection.execute(
+            text("SELECT contest_id FROM standings WHERE contest_id = :contest_id FOR UPDATE"),
+            {"contest_id": contest_id},
+        )
         await connection.execute(
             text("UPDATE contests SET migration_state = :state WHERE contest_id = :contest_id"),
             {"state": state, "contest_id": contest_id},

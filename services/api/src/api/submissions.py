@@ -22,12 +22,15 @@ from fastapi import APIRouter, Depends, Header
 from storage.enums import Language
 from storage.outbox.events import build_submission_queued_event
 from storage.repositories import (
+    ContestNotFoundError,
+    ContestNotOpenError,
     DuplicateRecordError,
     IdempotencyKeyReusedError,
     NewSubmission,
-    ReferenceNotFoundError,
-    StorageUnavailableError,
+    ProblemNotFoundError,
     SubmissionRecord,
+    StorageUnavailableError,
+    TeamNotFoundError,
 )
 from storage.shard_router.router import ShardRouter
 
@@ -73,13 +76,6 @@ async def create_submission(
     submission_id = uuid4()
     trace_id = uuid4()
     try:
-        schedule = await shard_router.contest_repository_for(
-            request_body.contest_id
-        ).get_contest_schedule()
-        if schedule is None:
-            raise contest_not_found()
-        if not schedule.starts_at <= now < schedule.ends_at:
-            raise contest_not_open()
         repository = shard_router.repository_for_contest(request_body.contest_id)
         result = await repository.create_submission_with_outbox(
             NewSubmission(
@@ -100,10 +96,14 @@ async def create_submission(
         )
     except IdempotencyKeyReusedError:
         raise idempotency_key_reused() from None
-    except ReferenceNotFoundError as error:
-        if error.reference == "team":
-            raise team_not_found() from None
+    except ContestNotFoundError:
+        raise contest_not_found() from None
+    except TeamNotFoundError:
+        raise team_not_found() from None
+    except ProblemNotFoundError:
         raise problem_not_found() from None
+    except ContestNotOpenError:
+        raise contest_not_open() from None
     except (StorageUnavailableError, DuplicateRecordError):
         raise temporarily_unavailable() from None
     return _to_create_response(result.submission)
@@ -114,12 +114,8 @@ async def get_submission(
     submission_id: UUID,
     shard_router: ShardRouter = Depends(get_shard_router),  # noqa: B008
 ) -> SubmissionResponse:
-    record = None
     try:
-        for repository in shard_router.all_repositories():
-            record = await repository.get_submission_by_id(submission_id)
-            if record is not None:
-                break
+        record = await shard_router.get_submission_by_id(submission_id)
     except StorageUnavailableError:
         raise temporarily_unavailable() from None
     if record is None:
