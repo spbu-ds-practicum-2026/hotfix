@@ -32,6 +32,7 @@ from storage.repositories import (
     WriteResultOutcome,
 )
 from storage.seed import seed_ids
+from storage.seed.seed import DEMO_CONTEST
 from storage.shard_router.ring import ShardRing
 
 LEASE_SECONDS = 30
@@ -50,7 +51,7 @@ def _new_submission() -> NewSubmission:
         problem_id=seed_ids.PROBLEM_A_ID,
         trace_id=uuid4(),
         source_code="int main() { return 0; }",
-        created_at=datetime.now(UTC),
+        created_at=DEMO_CONTEST.starts_at,
     )
 
 
