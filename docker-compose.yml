@@ -16,6 +16,11 @@ x-shards-env: &shards-env
   POSTGRES_SHARD_1_DB: ${POSTGRES_SHARD_1_DB:-verdict}
   POSTGRES_SHARD_1_USER: ${POSTGRES_SHARD_1_USER:-verdict}
   POSTGRES_SHARD_1_PASSWORD: ${POSTGRES_SHARD_1_PASSWORD:-change_me}
+  POSTGRES_SHARD_2_HOST: ${POSTGRES_SHARD_2_COMPOSE_HOST:-}
+  POSTGRES_SHARD_2_PORT: "5432"
+  POSTGRES_SHARD_2_DB: ${POSTGRES_SHARD_2_DB:-verdict}
+  POSTGRES_SHARD_2_USER: ${POSTGRES_SHARD_2_USER:-verdict}
+  POSTGRES_SHARD_2_PASSWORD: ${POSTGRES_SHARD_2_PASSWORD:-change_me}
   ACTIVE_SHARDS: ${ACTIVE_SHARDS:-postgres_shard_0,postgres_shard_1}
   SHARD_VIRTUAL_NODES: ${SHARD_VIRTUAL_NODES:-128}
 
@@ -52,6 +57,23 @@ services:
       - "127.0.0.1:${POSTGRES_SHARD_1_PUBLISHED_PORT:-5434}:5432"
     volumes:
       - postgres_shard_1_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  postgres_shard_2:
+    profiles: ["rebalance"]
+    image: postgres:16
+    environment:
+      POSTGRES_DB: ${POSTGRES_SHARD_2_DB:-verdict}
+      POSTGRES_USER: ${POSTGRES_SHARD_2_USER:-verdict}
+      POSTGRES_PASSWORD: ${POSTGRES_SHARD_2_PASSWORD:-change_me}
+    ports:
+      - "127.0.0.1:${POSTGRES_SHARD_2_PUBLISHED_PORT:-5435}:5432"
+    volumes:
+      - postgres_shard_2_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -131,3 +153,4 @@ services:
 volumes:
   postgres_shard_0_data:
   postgres_shard_1_data:
+  postgres_shard_2_data:
