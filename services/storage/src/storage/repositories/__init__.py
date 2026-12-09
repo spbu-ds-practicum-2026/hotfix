@@ -1,12 +1,16 @@
 from storage.repositories.contest_repository import ContestRepository
 from storage.repositories.errors import (
     ContestMigratingError,
+    ContestNotFoundError,
+    ContestNotOpenError,
     ContestUnavailableError,
     DuplicateRecordError,
     IdempotencyKeyReusedError,
+    ProblemNotFoundError,
     ReferenceNotFoundError,
     StorageError,
     StorageUnavailableError,
+    TeamNotFoundError,
 )
 from storage.repositories.models import (
     ClaimedSubmission,
@@ -26,6 +30,8 @@ from storage.repositories.submission_repository import SubmissionRepository
 __all__ = [
     "ClaimedSubmission",
     "ContestMigratingError",
+    "ContestNotFoundError",
+    "ContestNotOpenError",
     "ContestRepository",
     "ContestSchedule",
     "ContestUnavailableError",
@@ -36,12 +42,14 @@ __all__ = [
     "NewOutboxEvent",
     "NewSubmission",
     "OutboxEventRecord",
+    "ProblemNotFoundError",
     "RecoveredSubmission",
     "ReferenceNotFoundError",
     "StorageError",
     "StorageUnavailableError",
     "SubmissionRecord",
     "SubmissionRepository",
+    "TeamNotFoundError",
     "WriteResultOutcome",
     "attempt_id_for",
 ]

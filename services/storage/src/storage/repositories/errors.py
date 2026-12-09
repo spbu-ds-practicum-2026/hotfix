@@ -38,3 +38,21 @@ class ReferenceNotFoundError(StorageError):
     def __init__(self, reference: str, message: str) -> None:
         super().__init__(message)
         self.reference = reference
+
+
+class ContestNotFoundError(StorageError):
+    """Контест не найден."""
+
+
+class TeamNotFoundError(ReferenceNotFoundError):
+    def __init__(self) -> None:
+        super().__init__("team", "Команда не найдена в этом соревновании")
+
+
+class ProblemNotFoundError(ReferenceNotFoundError):
+    def __init__(self) -> None:
+        super().__init__("problem", "Задача не найдена в этом соревновании")
+
+
+class ContestNotOpenError(StorageError):
+    """Время отправки вне окна контеста."""

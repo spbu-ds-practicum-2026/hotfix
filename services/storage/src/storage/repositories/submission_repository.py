@@ -23,17 +23,20 @@ from uuid import UUID
 
 from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.exc import IntegrityError, InterfaceError, OperationalError
+from sqlalchemy.exc import DBAPIError, IntegrityError, InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from storage.enums import Language, SubmissionStatus, Verdict
 from storage.repositories.errors import (
     ContestMigratingError,
+    ContestNotFoundError,
+    ContestNotOpenError,
     ContestUnavailableError,
     DuplicateRecordError,
     IdempotencyKeyReusedError,
-    ReferenceNotFoundError,
+    ProblemNotFoundError,
     StorageUnavailableError,
+    TeamNotFoundError,
 )
 from storage.repositories.models import (
     ClaimedSubmission,
@@ -61,7 +64,16 @@ OUTBOX_COLUMNS = """
     created_at, published_at, attempt_count, last_error
 """
 
-LOCK_CONTEST_SQL = text("SELECT migration_state FROM contests WHERE contest_id = :contest_id FOR SHARE")
+LOCK_CONTEST_SQL = text(
+    "SELECT migration_state, starts_at, ends_at FROM contests WHERE contest_id = :contest_id FOR SHARE"
+)
+
+SELECT_TEAM_SQL = text(
+    "SELECT 1 FROM teams WHERE contest_id = :contest_id AND team_id = :team_id FOR KEY SHARE"
+)
+SELECT_PROBLEM_SQL = text(
+    "SELECT 1 FROM problems WHERE contest_id = :contest_id AND problem_id = :problem_id FOR KEY SHARE"
+)
 
 SELECT_CONTEST_OF_SUBMISSION_SQL = text(
     "SELECT contest_id FROM submissions WHERE submission_id = :submission_id"
@@ -78,9 +90,10 @@ CLAIM_IDEMPOTENCY_KEY_SQL = text(
 
 SELECT_IDEMPOTENCY_KEY_SQL = text(
     """
-    SELECT payload_hash, submission_id
-    FROM idempotency_keys
-    WHERE team_id = :team_id AND idempotency_key = :idempotency_key
+    SELECT k.payload_hash, k.submission_id, s.contest_id
+    FROM idempotency_keys AS k
+    JOIN submissions AS s USING (submission_id)
+    WHERE k.team_id = :team_id AND k.idempotency_key = :idempotency_key
     """
 )
 
@@ -116,9 +129,23 @@ SELECT_PENDING_OUTBOX_EVENTS_SQL = text(
     f"""
     SELECT {OUTBOX_COLUMNS}
     FROM outbox_events
-    WHERE published_at IS NULL
+    WHERE published_at IS NULL AND EXISTS (
+        SELECT 1 FROM submissions AS s JOIN contests AS c USING (contest_id)
+        WHERE s.submission_id = outbox_events.submission_id AND c.migration_state = 'ACTIVE'
+    )
     ORDER BY created_at, event_id
     LIMIT :limit
+    """
+)
+
+LOCK_CONTEST_OF_EVENT_SQL = text(
+    """
+    SELECT c.migration_state
+    FROM outbox_events AS e
+    JOIN submissions AS s USING (submission_id)
+    JOIN contests AS c USING (contest_id)
+    WHERE e.event_id = :event_id
+    FOR SHARE OF c
     """
 )
 
@@ -266,15 +293,19 @@ def _translated_storage_errors() -> Iterator[None]:
         raise _translate_integrity_error(error) from error
     except (OperationalError, InterfaceError, OSError) as error:
         raise StorageUnavailableError(f"База данных недоступна: {error}") from error
+    except DBAPIError as error:
+        if error.connection_invalidated:
+            raise StorageUnavailableError(f"Соединение с базой потеряно: {error}") from error
+        raise
 
 
 def _translate_integrity_error(error: IntegrityError) -> Exception:
     message = str(error.orig)
     if "violates foreign key constraint" in message:
         if "fk_submissions_team" in message or "fk_idempotency_keys_team" in message:
-            return ReferenceNotFoundError("team", "Команда не найдена или не принадлежит соревнованию")
+            return TeamNotFoundError()
         if "fk_submissions_problem" in message:
-            return ReferenceNotFoundError("problem", "Задача не найдена или не принадлежит соревнованию")
+            return ProblemNotFoundError()
     if "duplicate key value" in message:
         return DuplicateRecordError(f"Запись уже существует: {message}")
     return error
@@ -388,33 +419,37 @@ class SubmissionRepository:
         """Атомарно сохраняет отправку, ключ идемпотентности и событие submission.queued.v1.
 
         Всё выполняется в одной транзакции: либо записаны все три строки, либо ни одной.
-        Порядок по ТР: сначала ищется ключ идемпотентности (повтор допустим и после endsAt), и только
-        потом ключ занимается (INSERT ... ON CONFLICT DO NOTHING) вместе с созданием посылки.
-
-        Возвращает CreateSubmissionResult(is_new=True) при успехе. Если пара (team_id, idempotency_key)
-        уже занята и payload_hash совпадает, возвращает существующую отправку с is_new=False и ничего не пишет.
-
-        Исключения:
-            IdempotencyKeyReusedError  — ключ занят, но хеш тела другой (409).
-            ReferenceNotFoundError     — команда/задача не найдена или из другого соревнования (404).
-            ContestMigratingError      — контест переносится между шардами (503).
-            ContestUnavailableError    — контеста нет на этом шарде (503, повторить позже).
-            DuplicateRecordError       — повторный submission_id или event_id; транзакция откачена.
-            StorageUnavailableError    — база недоступна (503).
+        Сначала ищется ключ. Для новой отправки проверяются контест, команда, задача и окно,
+        затем ключ занимается через INSERT ... ON CONFLICT. Повтор допустим после endsAt.
         """
         with _translated_storage_errors():
             async with self._engine.begin() as connection:
-                state = await _contest_state(connection, submission.contest_id)
-                if state is None:
-                    raise ContestUnavailableError("Контест не найден на этом шарде")
-                if state != ACTIVE:
+                key_row = await self._find_key(connection, submission.team_id, idempotency_key)
+                contest_id = submission.contest_id if key_row is None else key_row.contest_id
+                contest = (
+                    await connection.execute(LOCK_CONTEST_SQL, {"contest_id": contest_id})
+                ).first()
+                if contest is None:
+                    if key_row is not None:
+                        raise ContestUnavailableError("Контест уже перенесён с этого шарда")
+                    raise ContestNotFoundError()
+                if contest.migration_state != ACTIVE:
                     raise ContestMigratingError("Контест переносится на другой шард")
+                if key_row is not None:
+                    return await self._replay(connection, key_row, payload_hash)
 
-                existing = await self._find_existing_by_key(
-                    connection, submission.team_id, idempotency_key, payload_hash
+                team = await connection.scalar(
+                    SELECT_TEAM_SQL, {"contest_id": contest_id, "team_id": submission.team_id}
                 )
-                if existing is not None:
-                    return existing
+                if team is None:
+                    raise TeamNotFoundError()
+                problem = await connection.scalar(
+                    SELECT_PROBLEM_SQL, {"contest_id": contest_id, "problem_id": submission.problem_id}
+                )
+                if problem is None:
+                    raise ProblemNotFoundError()
+                if not contest.starts_at <= submission.created_at < contest.ends_at:
+                    raise ContestNotOpenError()
 
                 claimed = await connection.execute(
                     CLAIM_IDEMPOTENCY_KEY_SQL,
@@ -427,12 +462,10 @@ class SubmissionRepository:
                 )
                 if claimed.first() is None:
                     # Параллельный запрос с тем же ключом успел раньше и уже закоммитился.
-                    existing = await self._find_existing_by_key(
-                        connection, submission.team_id, idempotency_key, payload_hash
-                    )
-                    if existing is None:
+                    key_row = await self._find_key(connection, submission.team_id, idempotency_key)
+                    if key_row is None:
                         raise DuplicateRecordError("Не удалось занять ключ идемпотентности")
-                    return existing
+                    return await self._replay(connection, key_row, payload_hash)
 
                 await connection.execute(
                     INSERT_SUBMISSION_SQL,
@@ -483,6 +516,9 @@ class SubmissionRepository:
         """
         with _translated_storage_errors():
             async with self._engine.begin() as connection:
+                state = await connection.scalar(LOCK_CONTEST_OF_EVENT_SQL, {"event_id": event_id})
+                if state != ACTIVE:
+                    return False
                 result = await connection.execute(MARK_OUTBOX_EVENT_PUBLISHED_SQL, {"event_id": event_id})
                 return result.rowcount == 1
 
@@ -490,6 +526,9 @@ class SubmissionRepository:
         """Увеличивает attempt_count и сохраняет текст ошибки. Событие остаётся неопубликованным."""
         with _translated_storage_errors():
             async with self._engine.begin() as connection:
+                state = await connection.scalar(LOCK_CONTEST_OF_EVENT_SQL, {"event_id": event_id})
+                if state != ACTIVE:
+                    return
                 await connection.execute(
                     RECORD_OUTBOX_PUBLISH_FAILURE_SQL,
                     {"event_id": event_id, "error_message": error_message},
@@ -693,16 +732,18 @@ class SubmissionRepository:
 
     # ------------------------------------------------------------------ внутреннее
 
-    async def _find_existing_by_key(
-        self, connection: AsyncConnection, team_id: UUID, idempotency_key: UUID, payload_hash: str
-    ) -> CreateSubmissionResult | None:
-        key_row = (
+    async def _find_key(
+        self, connection: AsyncConnection, team_id: UUID, idempotency_key: UUID
+    ) -> Any:
+        return (
             await connection.execute(
                 SELECT_IDEMPOTENCY_KEY_SQL, {"team_id": team_id, "idempotency_key": idempotency_key}
             )
         ).first()
-        if key_row is None:
-            return None
+
+    async def _replay(
+        self, connection: AsyncConnection, key_row: Any, payload_hash: str
+    ) -> CreateSubmissionResult:
         if key_row.payload_hash != payload_hash:
             raise IdempotencyKeyReusedError("Idempotency-Key уже использован с другим телом запроса")
         existing = await connection.execute(SELECT_SUBMISSION_SQL, {"submission_id": key_row.submission_id})
