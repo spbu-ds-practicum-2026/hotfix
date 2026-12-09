@@ -137,13 +137,14 @@ class SubmissionHandler:
             claim.fencing_token,
             claim.attempt_count,
         )
-        data = await self._store.load_for_judging(submission_id)
+        store = claim.store if claim.store is not None else self._store
+        data = await store.load_for_judging(submission_id)
         if data is None:
-            await self._fail_permanently(delivery, claim, "submission data not found")
+            await self._fail_permanently(delivery, claim, store, "submission data not found")
             return AckDecision.ACK
 
         try:
-            verdict = await self._run_judge(claim, data)
+            verdict = await self._run_judge(claim, store, data)
         except LeaseLostError:
             logger.warning(
                 "lease lost submissionId=%s eventId=%s attemptId=%s fencingToken=%s",
@@ -154,10 +155,10 @@ class SubmissionHandler:
             )
             return AckDecision.ACK
         except JudgeError as error:
-            await self._handle_judge_failure(delivery, claim, error)
+            await self._handle_judge_failure(delivery, claim, store, error)
             return AckDecision.ACK
 
-        outcome = await self._store.write_result(
+        outcome = await store.write_result(
             submission_id, claim.fencing_token, verdict
         )
         if outcome is WriteResultOutcome.STALE_TOKEN:
@@ -179,7 +180,7 @@ class SubmissionHandler:
             )
         return AckDecision.ACK
 
-    async def _run_judge(self, claim: Claim, data: JudgingData) -> Verdict:
+    async def _run_judge(self, claim: Claim, store: WorkerStore, data: JudgingData) -> Verdict:
         judge_submission_id = await self._judge.submit(
             data.source_code, data.language, data.time_limit_ms, data.memory_limit_kb
         )
@@ -195,7 +196,7 @@ class SubmissionHandler:
             if now - started >= self._settings.judge0_total_timeout_seconds:
                 raise JudgeTimeoutError("no final result within the time limit")
             if now - last_heartbeat >= self._settings.heartbeat_seconds:
-                extended = await self._store.extend_lease(
+                extended = await store.extend_lease(
                     claim.submission_id, claim.fencing_token, self._settings.lease_seconds
                 )
                 if not extended:
@@ -204,15 +205,15 @@ class SubmissionHandler:
             await asyncio.sleep(self._settings.judge0_poll_interval_seconds)
 
     async def _handle_judge_failure(
-        self, delivery: Delivery, claim: Claim, error: JudgeError
+        self, delivery: Delivery, claim: Claim, store: WorkerStore, error: JudgeError
     ) -> None:
         reason = f"{type(error).__name__}: {error}"
         if attempts_exhausted(self._settings, claim.attempt_count):
-            await self._fail_permanently(delivery, claim, reason)
+            await self._fail_permanently(delivery, claim, store, reason)
             return
         delay = backoff_delay_seconds(self._settings, claim.attempt_count, self._random)
         next_attempt_at = self._clock() + timedelta(seconds=delay)
-        marked = await self._store.mark_retrying(
+        marked = await store.mark_retrying(
             claim.submission_id, claim.fencing_token, reason, next_attempt_at
         )
         logger.warning(
@@ -228,9 +229,9 @@ class SubmissionHandler:
         )
 
     async def _fail_permanently(
-        self, delivery: Delivery, claim: Claim, reason: str
+        self, delivery: Delivery, claim: Claim, store: WorkerStore, reason: str
     ) -> None:
-        marked = await self._store.mark_system_error(
+        marked = await store.mark_system_error(
             claim.submission_id, claim.fencing_token, reason
         )
         if not marked:

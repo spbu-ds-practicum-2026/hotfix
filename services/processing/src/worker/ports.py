@@ -1,4 +1,6 @@
-from dataclasses import dataclass
+from __future__ import annotations
+
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 from typing import Protocol
@@ -21,6 +23,7 @@ class Claim:
     attempt_id: UUID
     attempt_count: int
     fencing_token: int
+    store: WorkerStore | None = field(default=None, repr=False, compare=False)
 
 
 class WriteResultOutcome(str, Enum):

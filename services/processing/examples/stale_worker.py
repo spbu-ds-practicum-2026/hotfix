@@ -55,9 +55,9 @@ async def main() -> int:
         return 1
     print(f"worker B захватил посылку: fencingToken={claim_b.fencing_token}")
 
-    outcome_b = await store.write_result(submission_id, claim_b.fencing_token, Verdict.ACCEPTED)
+    outcome_b = await (claim_b.store or store).write_result(submission_id, claim_b.fencing_token, Verdict.ACCEPTED)
     print(f"worker B записал ACCEPTED: {outcome_b.value}")
-    outcome_a = await store.write_result(submission_id, claim_a.fencing_token, Verdict.WRONG_ANSWER)
+    outcome_a = await (claim_a.store or store).write_result(submission_id, claim_a.fencing_token, Verdict.WRONG_ANSWER)
     print(f"worker A (токен {claim_a.fencing_token}) пытается записать WRONG_ANSWER: {outcome_a.value}")
 
     repository = await router.find_repository_for_submission(submission_id)
