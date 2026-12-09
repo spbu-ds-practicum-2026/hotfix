@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -53,14 +54,17 @@ def _required(environment: Mapping[str, str], name: str) -> str:
 
 
 def load_settings(environment: Mapping[str, str] | None = None) -> StorageSettings:
-    """Шарды ищутся по POSTGRES_SHARD_<i>_HOST, i = 0, 1, 2, ... подряд."""
+    """Шарды ищутся по непустым POSTGRES_SHARD_<i>_HOST, номера могут иметь пропуски."""
     if environment is None:
         load_dotenv()
         environment = os.environ
     shards: dict[int, ShardSettings] = {}
-    index = 0
-    while f"POSTGRES_SHARD_{index}_HOST" in environment:
-        prefix = f"POSTGRES_SHARD_{index}"
+    for name in sorted(environment):
+        match = re.fullmatch(r"(POSTGRES_SHARD_(0|[1-9][0-9]*))_HOST", name)
+        if match is None or not environment[name]:
+            continue
+        prefix, index_str = match.groups()
+        index = int(index_str)
         shards[index] = ShardSettings(
             index=index,
             host=_required(environment, f"{prefix}_HOST"),
@@ -69,9 +73,8 @@ def load_settings(environment: Mapping[str, str] | None = None) -> StorageSettin
             user=_required(environment, f"{prefix}_USER"),
             password=_required(environment, f"{prefix}_PASSWORD"),
         )
-        index += 1
     if not shards:
-        raise RuntimeError("Не заданы POSTGRES_SHARD_0_HOST и остальные настройки шардов (см. .env.example)")
+        raise RuntimeError("Не настроены переменные POSTGRES_SHARD_<N>_* (см. .env.example)")
     active = parse_active_shards(environment.get("ACTIVE_SHARDS"))
     unknown = [shard_id for shard_id in active if shard_id not in shards]
     if unknown:
