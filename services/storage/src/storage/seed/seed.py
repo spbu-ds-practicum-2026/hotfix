@@ -11,7 +11,7 @@
     по сценарию ICPC из docs/tr.md. Ожидаемые standings: Alpha solved=1 penalty=12; Beta solved=1 penalty=65.
         Alpha: A — ACCEPTED в 09:12; B — TLE в 10:05, SYSTEM_ERROR в 10:20, PROCESSING в 10:30
         Beta:  A — WRONG_ANSWER в 09:20, ACCEPTED в 09:45; B — QUEUED в 10:40
-  * «VERDICT Open Contest 1..6» (открыты до конца 2027 года): 2 команды, 2 задачи, посылок нет —
+  * «VERDICT Open Contest 1..6» (окно задаётся при первой загрузке): 2 команды, 2 задачи, посылок нет —
     для сквозного сценария отправки на FakeJudge0.
 У каждого контеста есть строка standings (на ней Standings берёт SELECT ... FOR UPDATE).
 """
@@ -39,8 +39,8 @@ from storage.shard_router.ring import ShardRing
 
 CONTEST_STARTS_AT = datetime(2026, 10, 16, 9, 0, tzinfo=UTC)
 CONTEST_ENDS_AT = datetime(2026, 10, 16, 14, 0, tzinfo=UTC)
-OPEN_CONTEST_STARTS_AT = datetime(2026, 11, 1, 0, 0, tzinfo=UTC)
-OPEN_CONTEST_ENDS_AT = datetime(2027, 12, 31, 23, 59, tzinfo=UTC)
+OPEN_CONTEST_STARTS_AT = datetime.now(UTC) - timedelta(hours=1)
+OPEN_CONTEST_ENDS_AT = OPEN_CONTEST_STARTS_AT + timedelta(days=30)
 
 SOURCE_CODE = "#include <iostream>\nint main() {\n    std::cout << 42 << std::endl;\n    return 0;\n}\n"
 
