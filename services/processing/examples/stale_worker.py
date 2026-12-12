@@ -21,6 +21,7 @@ from uuid import uuid4
 import _stand
 from config import load_settings
 from contracts.statuses import Verdict
+from sqlalchemy import text
 from storage.shard_router.router import ShardRouter
 from worker.ports import WriteResultOutcome
 from worker.shared_store import ShardedWorkerStore
@@ -37,6 +38,8 @@ async def main() -> int:
     print(f"создана посылка {submission_id}")
 
     claim_a = await store.claim_submission(submission_id, uuid4(), LEASE_SECONDS)
+    if claim_a is None:
+        raise SystemExit("worker A не получил аренду. Остановите фоновый processing перед запуском.")
     print(f"worker A захватил посылку: fencingToken={claim_a.fencing_token}, аренда {LEASE_SECONDS} с")
     print("worker A «завис»: аренда не продлевается...")
     await asyncio.sleep(LEASE_SECONDS + 1)
@@ -63,6 +66,13 @@ async def main() -> int:
     repository = await router.find_repository_for_submission(submission_id)
     record = await repository.get_submission_by_id(submission_id)
     print(f"итог в БД: status={record.status.value} verdict={record.verdict} fencingToken={record.fencing_token}")
+    shard_id = await router.find_shard_for_contest(record.contest_id)
+    async with router.engine(shard_id).connect() as connection:
+        verdict_events = await connection.scalar(text(
+            "SELECT count(*) FROM outbox_events WHERE submission_id = :sid "
+            "AND routing_key = 'submission.verdict.v1'"
+        ), {"sid": submission_id})
+    print(f"событий submission.verdict.v1: {verdict_events}")
     await router.dispose()
 
     ok = (
@@ -71,6 +81,7 @@ async def main() -> int:
         and record.verdict is not None
         and record.verdict.value == "ACCEPTED"
         and claim_b.fencing_token > claim_a.fencing_token
+        and verdict_events == 1
     )
     print("РЕЗУЛЬТАТ:", "OK - устаревший токен отброшен, результат один" if ok else "ОШИБКА")
     return 0 if ok else 1

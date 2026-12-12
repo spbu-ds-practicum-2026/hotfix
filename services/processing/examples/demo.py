@@ -5,6 +5,7 @@ from pathlib import Path
 from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "storage" / "src"))
 
 from config import ConfigError, ProcessingSettings
 from contracts.errors import contest_not_open, idempotency_key_reused, validation_error

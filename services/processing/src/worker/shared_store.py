@@ -1,9 +1,10 @@
+import logging
 from datetime import datetime
 from uuid import UUID
 
 from contracts.statuses import SubmissionStatus, Verdict
 from storage import enums as storage_enums
-from storage.repositories import SubmissionRepository
+from storage.repositories import StorageUnavailableError, SubmissionRepository
 from storage.shard_router.router import ShardRouter
 from worker.ports import (
     AffectedSubmission,
@@ -12,6 +13,8 @@ from worker.ports import (
     SubmissionNotFoundError,
     WriteResultOutcome,
 )
+
+logger = logging.getLogger("worker.store")
 
 
 class ShardedWorkerStore:
@@ -90,19 +93,27 @@ class ShardedWorkerStore:
     ) -> list[AffectedSubmission]:
         affected: list[AffectedSubmission] = []
         for repository in self._shard_router.all_repositories():
-            for item in await repository.recover_expired(limit, max_attempts):
-                affected.append(
-                    AffectedSubmission(
-                        submission_id=item.submission_id,
-                        status=SubmissionStatus(item.status.value),
-                    )
+            try:
+                recovered = await repository.recover_expired(limit, max_attempts)
+            except StorageUnavailableError as error:
+                logger.warning("cannot recover expired leases on shard: %s", error)
+                continue
+            affected.extend(
+                AffectedSubmission(
+                    submission_id=item.submission_id,
+                    status=SubmissionStatus(item.status.value),
                 )
+                for item in recovered
+            )
         return affected
 
     async def enqueue_due_retries(self, limit: int) -> int:
         total = 0
         for repository in self._shard_router.all_repositories():
-            total += await repository.enqueue_due_retries(limit)
+            try:
+                total += await repository.enqueue_due_retries(limit)
+            except StorageUnavailableError as error:
+                logger.warning("cannot enqueue retries on shard: %s", error)
         return total
 
     async def load_for_judging(self, submission_id: UUID) -> JudgingData | None:
