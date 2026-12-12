@@ -35,8 +35,11 @@ def _parse(value: str) -> datetime:
 def find_open_target() -> tuple[str, str, str]:
     """Первый открытый контест с командой и задачей: (contestId, teamId, problemId)."""
     now = datetime.now(UTC)
+    target_id = os.environ.get("DEMO_CONTEST_ID")
     for contest in _get("/api/v1/contests"):
         contest_id = _pick(contest, "contestId", "contest_id")
+        if target_id and contest_id != target_id:
+            continue
         starts = _parse(_pick(contest, "startsAt", "starts_at"))
         ends = _parse(_pick(contest, "endsAt", "ends_at"))
         if not starts <= now < ends:

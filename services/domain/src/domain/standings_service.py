@@ -25,6 +25,22 @@ def _group_by_team(
     return by_team
 
 
+def standings_are_final(contest: Contest, saved: Standings, repo: DomainRepository) -> bool:
+    if saved.frozen or contest.migration_state == "MIGRATING":
+        return False
+    attempts = repo.list_submissions(contest.contest_id)
+    final_statuses = (SubmissionStatus.COMPLETED, SubmissionStatus.SYSTEM_ERROR)
+    if any(attempt.status not in final_statuses for attempt in attempts):
+        return False
+    expected = compute_standings(
+        contest=contest,
+        teams=repo.list_teams(contest.contest_id),
+        problems=repo.list_problems(contest.contest_id),
+        attempts_by_team=_group_by_team(attempts),
+    )
+    return saved.rows == expected.rows
+
+
 def recalculate_contest(contest_id: UUID, repo: DomainRepository) -> Standings:
     with repo.lock_contest_standings(contest_id) as tx:
         contest = tx.contest
@@ -68,8 +84,8 @@ def freeze_contest(contest_id: UUID, repo: DomainRepository) -> Standings:
         existing = tx.get_standings()
         teams = tx.list_teams()
 
-        if contest.is_frozen and existing is not None and (existing.rows or not teams):
-            if not existing.frozen:
+        if existing is not None and (existing.rows or not teams):
+            if not contest.is_frozen or not existing.frozen:
                 tx.set_freeze(True)
                 return Standings(
                     contest_id=existing.contest_id,
