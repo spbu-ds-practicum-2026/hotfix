@@ -23,6 +23,7 @@ from storage.config import load_settings
 from storage.rebalancer import Rebalancer
 from storage.rebalancer.rebalancer import RebalanceError
 from storage.seed.seed import seed
+from storage.shard_router.ring import parse_shard_id
 from storage.shard_router.router import ShardRouter
 
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"  # services/storage/alembic.ini
@@ -112,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
     subparsers.add_parser("distribution", help="число контестов на каждом шарде")
     rebalance = subparsers.add_parser("rebalance", help="перенос контестов между шардами")
     rebalance.add_argument("action", choices=["add-shard", "remove-shard"])
-    rebalance.add_argument("shard", type=int)
+    rebalance.add_argument("shard", type=parse_shard_id)
     rebalance.add_argument("--dry-run", action="store_true", help="только показать план")
     arguments = parser.parse_args(argv)
 

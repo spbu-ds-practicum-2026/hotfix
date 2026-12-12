@@ -11,14 +11,13 @@
     по сценарию ICPC из docs/tr.md. Ожидаемые standings: Alpha solved=1 penalty=12; Beta solved=1 penalty=65.
         Alpha: A — ACCEPTED в 09:12; B — TLE в 10:05, SYSTEM_ERROR в 10:20, PROCESSING в 10:30
         Beta:  A — WRONG_ANSWER в 09:20, ACCEPTED в 09:45; B — QUEUED в 10:40
-  * «VERDICT Open Contest 1..6» (открыты до конца 2027 года): 2 команды, 2 задачи, посылок нет —
+  * «VERDICT Open Contest 1..6» (окно задаётся при первой загрузке): 2 команды, 2 задачи, посылок нет —
     для сквозного сценария отправки на FakeJudge0.
 У каждого контеста есть строка standings (на ней Standings берёт SELECT ... FOR UPDATE).
 """
 
 import argparse
 import asyncio
-import hashlib
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
@@ -30,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from storage.config import load_settings
 from storage.database import create_database_engine
 from storage.enums import SubmissionStatus, Verdict
+from storage.idempotency import compute_payload_hash
 from storage.outbox.events import (
     build_submission_queued_event,
     build_submission_verdict_event,
@@ -39,8 +39,8 @@ from storage.shard_router.ring import ShardRing
 
 CONTEST_STARTS_AT = datetime(2026, 10, 16, 9, 0, tzinfo=UTC)
 CONTEST_ENDS_AT = datetime(2026, 10, 16, 14, 0, tzinfo=UTC)
-OPEN_CONTEST_STARTS_AT = datetime(2026, 11, 1, 0, 0, tzinfo=UTC)
-OPEN_CONTEST_ENDS_AT = datetime(2027, 12, 31, 23, 59, tzinfo=UTC)
+OPEN_CONTEST_STARTS_AT = datetime.now(UTC) - timedelta(hours=1)
+OPEN_CONTEST_ENDS_AT = OPEN_CONTEST_STARTS_AT + timedelta(days=30)
 
 SOURCE_CODE = "#include <iostream>\nint main() {\n    std::cout << 42 << std::endl;\n    return 0;\n}\n"
 
@@ -60,6 +60,7 @@ class SeedSubmission:
     has_lease: bool = False
     queued_event_published: bool = True
     verdict_event_published: bool = True
+    judge_scenario: str | None = None
 
 
 SEED_SUBMISSIONS = [
@@ -131,6 +132,7 @@ SEED_SUBMISSIONS = [
         1,
         1,
         has_lease=True,
+        judge_scenario="wrong_answer",
     ),
     SeedSubmission(
         "s7",
@@ -143,6 +145,7 @@ SEED_SUBMISSIONS = [
         0,
         0,
         queued_event_published=False,
+        judge_scenario="wrong_answer",
     ),
 ]
 
@@ -303,8 +306,13 @@ async def _seed_contest(connection: AsyncConnection, contest: SeedContest) -> di
 
 async def _seed_submissions(connection: AsyncConnection, contest: SeedContest) -> dict[str, int]:
     inserted = {"submissions": 0, "idempotency_keys": 0, "outbox_events": 0}
-    payload_hash = hashlib.sha256(SOURCE_CODE.encode("utf-8")).hexdigest()
     for item in SEED_SUBMISSIONS:
+        source_code = SOURCE_CODE
+        if item.judge_scenario:
+            source_code = f"// @judge: {item.judge_scenario}\n{source_code}"
+        payload_hash = compute_payload_hash(
+            contest.contest_id, item.team_id, item.problem_id, "cpp", source_code
+        )
         submission_id = seed_ids.submission_id_for(item.name)
         trace_id = seed_ids.trace_id_for(item.name)
         created_at = contest.starts_at + timedelta(minutes=item.minutes_after_start)
@@ -318,7 +326,7 @@ async def _seed_submissions(connection: AsyncConnection, contest: SeedContest) -
                     "team_id": item.team_id,
                     "problem_id": item.problem_id,
                     "trace_id": trace_id,
-                    "source_code": SOURCE_CODE,
+                    "source_code": source_code,
                     "status": item.status.value,
                     "verdict": item.verdict.value if item.verdict else None,
                     "sequence": item.sequence,
