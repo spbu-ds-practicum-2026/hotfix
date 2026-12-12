@@ -18,7 +18,6 @@
 
 import argparse
 import asyncio
-import hashlib
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
@@ -30,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from storage.config import load_settings
 from storage.database import create_database_engine
 from storage.enums import SubmissionStatus, Verdict
+from storage.idempotency import compute_payload_hash
 from storage.outbox.events import (
     build_submission_queued_event,
     build_submission_verdict_event,
@@ -60,6 +60,7 @@ class SeedSubmission:
     has_lease: bool = False
     queued_event_published: bool = True
     verdict_event_published: bool = True
+    judge_scenario: str | None = None
 
 
 SEED_SUBMISSIONS = [
@@ -131,6 +132,7 @@ SEED_SUBMISSIONS = [
         1,
         1,
         has_lease=True,
+        judge_scenario="wrong_answer",
     ),
     SeedSubmission(
         "s7",
@@ -143,6 +145,7 @@ SEED_SUBMISSIONS = [
         0,
         0,
         queued_event_published=False,
+        judge_scenario="wrong_answer",
     ),
 ]
 
@@ -303,8 +306,13 @@ async def _seed_contest(connection: AsyncConnection, contest: SeedContest) -> di
 
 async def _seed_submissions(connection: AsyncConnection, contest: SeedContest) -> dict[str, int]:
     inserted = {"submissions": 0, "idempotency_keys": 0, "outbox_events": 0}
-    payload_hash = hashlib.sha256(SOURCE_CODE.encode("utf-8")).hexdigest()
     for item in SEED_SUBMISSIONS:
+        source_code = SOURCE_CODE
+        if item.judge_scenario:
+            source_code = f"// @judge: {item.judge_scenario}\n{source_code}"
+        payload_hash = compute_payload_hash(
+            contest.contest_id, item.team_id, item.problem_id, "cpp", source_code
+        )
         submission_id = seed_ids.submission_id_for(item.name)
         trace_id = seed_ids.trace_id_for(item.name)
         created_at = contest.starts_at + timedelta(minutes=item.minutes_after_start)
@@ -318,7 +326,7 @@ async def _seed_submissions(connection: AsyncConnection, contest: SeedContest) -
                     "team_id": item.team_id,
                     "problem_id": item.problem_id,
                     "trace_id": trace_id,
-                    "source_code": SOURCE_CODE,
+                    "source_code": source_code,
                     "status": item.status.value,
                     "verdict": item.verdict.value if item.verdict else None,
                     "sequence": item.sequence,
