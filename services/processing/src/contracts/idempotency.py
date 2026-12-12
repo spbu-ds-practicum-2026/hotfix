@@ -1,7 +1,8 @@
-import hashlib
 from dataclasses import dataclass
 from enum import Enum
 from uuid import UUID
+
+from storage.idempotency import compute_payload_hash as compute_payload_hash
 
 
 class IdempotencyDecision(str, Enum):
@@ -14,19 +15,6 @@ class IdempotencyDecision(str, Enum):
 class IdempotencyRecord:
     payload_hash: str
     submission_id: UUID
-
-
-def compute_payload_hash(
-    contest_id: UUID,
-    team_id: UUID,
-    problem_id: UUID,
-    language: str,
-    source_code: str,
-) -> str:
-    canonical = "\n".join(
-        [str(contest_id), str(team_id), str(problem_id), language, source_code]
-    )
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def decide_idempotency(

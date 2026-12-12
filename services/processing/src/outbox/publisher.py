@@ -38,7 +38,11 @@ class OutboxPublisher:
     async def publish_pending(self) -> int:
         published = 0
         for source in self._sources:
-            events = await source.get_pending_outbox_events(self._settings.outbox_batch_size)
+            try:
+                events = await source.get_pending_outbox_events(self._settings.outbox_batch_size)
+            except self._unavailable_errors as error:
+                logger.warning("outbox shard unavailable: %s", error)
+                continue
             for event in events:
                 body = json.dumps(event.payload, ensure_ascii=False)
                 try:
