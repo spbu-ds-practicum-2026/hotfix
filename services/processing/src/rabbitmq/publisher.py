@@ -1,3 +1,4 @@
+from asyncio import timeout
 from uuid import UUID
 
 import aio_pika
@@ -22,13 +23,16 @@ class AioPikaPublisher:
             delivery_mode=aio_pika.DeliveryMode.PERSISTENT,
         )
         try:
-            await self._exchange.publish(
-                message, routing_key=routing_key, timeout=timeout_seconds
-            )
+            async with timeout(timeout_seconds):
+                await self._exchange.publish(
+                    message, routing_key=routing_key, timeout=timeout_seconds
+                )
         except aio_pika.exceptions.DeliveryError:
             return False
         except TimeoutError:
             return False
-        except (aio_pika.exceptions.AMQPError, ConnectionError, OSError) as error:
+        except (
+            aio_pika.exceptions.AMQPError, aio_pika.exceptions.ChannelInvalidStateError, OSError
+        ) as error:
             raise BrokerUnavailableError(str(error)) from error
         return True
