@@ -22,6 +22,13 @@
                 <h2>{{ contest.name }}</h2>
                 <p>{{ contest.starts_at }} — {{ contest.ends_at }}</p>
             </div>
+            {% if contest.state == "finished" %}
+                <span class="badge badge-finished">завершён</span>
+            {% elif contest.state == "upcoming" %}
+                <span class="badge badge-upcoming">скоро начнётся</span>
+            {% else %}
+                <span class="badge badge-open">идёт</span>
+            {% endif %}
             {% if contest.is_frozen %}
                 <span class="badge badge-frozen">freeze</span>
             {% endif %}
@@ -50,6 +57,7 @@
     </section>
 
     <section class="card" id="submit">
+        {% if contest.state == "open" %}
         <div class="section-header">
             <div>
                 <span class="section-label">SUBMISSION</span>
@@ -95,6 +103,11 @@ int main() {
 
             <button type="submit">Отправить решение</button>
         </form>
+        {% elif contest.state == "upcoming" %}
+        <p>Отправка решений откроется после начала контеста.</p>
+        {% else %}
+        <p>Приём решений завершён.</p>
+        {% endif %}
     </section>
 </main>
 </body>

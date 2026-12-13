@@ -1,6 +1,7 @@
 """Standings всегда считается по свежим данным БД, freeze отдаёт снимок (services/api/src/api/contests.py)."""
 
 import unittest
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -84,6 +85,20 @@ class FreshStandingsTest(unittest.TestCase):
 
         solved = {row.get("teamName", row.get("team_name")): row["solved"] for row in again["rows"]}
         self.assertEqual(solved["Beta"], 0)
+
+    def test_finished_contest_is_preliminary_until_standings_apply_verdict(self) -> None:
+        self.repo.add_contest(replace(self.contest, ends_at=datetime.now(UTC) - timedelta(minutes=1)))
+        self.assertEqual(self._rows()[1]["resultState"], "final")
+        self.repo.add_submission(SubmissionAttempt(
+            uuid4(), self.contest.contest_id, self.alpha.team_id, self.problem.problem_id,
+            SubmissionStatus.COMPLETED, Verdict.ACCEPTED, START + timedelta(minutes=12),
+        ))
+
+        rows, table = self._rows()
+        self.assertEqual((table["resultState"], rows["Alpha"]["solved"]), ("preliminary", 0))
+        recalculate_contest(self.contest.contest_id, self.repo)
+        rows, table = self._rows()
+        self.assertEqual((table["resultState"], rows["Alpha"]["solved"]), ("final", 1))
 
 
 if __name__ == "__main__":

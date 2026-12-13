@@ -616,6 +616,10 @@ components:
           format: uuid
         frozen:
           type: boolean
+        resultState:
+          type: string
+          enum: [preliminary, final]
+          description: Present for finished contests. Results become final after all submissions finish and their results are reflected in the public table.
         rows:
           type: array
           items:
