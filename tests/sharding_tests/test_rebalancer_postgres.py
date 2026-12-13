@@ -24,7 +24,6 @@ from worker.ports import AckDecision, Delivery
 from worker.shared_store import ShardedWorkerStore
 
 pytestmark = pytest.mark.integration
-SNAPSHOT_TABLES = [table for table in TABLES if table.name != "contests"]
 PAUSED_REBALANCER = """
 import asyncio
 import sys
@@ -37,12 +36,6 @@ async def pause():
     await asyncio.Event().wait()
 
 class PausedRebalancer(Rebalancer):
-    async def _copy_table(self, source, target, table, contest_id):
-        copied = await super()._copy_table(source, target, table, contest_id)
-        if sys.argv[1] == "add-shard" and table.name == "submissions":
-            await pause()
-        return copied
-
     async def _set_state(self, connection, contest_id, state):
         if sys.argv[1] == "remove-shard" and state == "ACTIVE":
             await pause()
@@ -68,13 +61,13 @@ def _snapshot(cluster, shard, contest_id):
                 f"""
                 SELECT count(*), md5(coalesce(string_agg(digest, '' ORDER BY digest), ''))
                 FROM (
-                    SELECT md5(to_jsonb(source_row)::text) AS digest
+                    SELECT md5((to_jsonb(source_row) - 'migration_state')::text) AS digest
                     FROM {table.name} AS source_row WHERE {table.where.replace(':contest_id', '%s')}
                 ) AS digests
                 """,
                 (contest_id,),
             ).fetchone()
-            for table in SNAPSHOT_TABLES
+            for table in TABLES
         }
 
 
@@ -102,9 +95,13 @@ def _rebalance_process(action, log):
     python_paths = [str(Path("services/storage/src").resolve()), env.get("PYTHONPATH", "")]
     env["PYTHONPATH"] = os.pathsep.join(filter(None, python_paths))
     env["PYTHONUTF8"] = "1"
+    command = (
+        ["-m", "storage.cli", "rebalance", action, "2"] if action == "add-shard"
+        else ["-c", PAUSED_REBALANCER, action]
+    )
     with log.open("wb") as stream:
         return subprocess.Popen(
-            [sys.executable, "-c", PAUSED_REBALANCER, action],
+            [sys.executable, *command],
             stdout=stream, stderr=subprocess.STDOUT, env=env,
         )
 
@@ -150,10 +147,21 @@ def test_rebalance_checksums_and_killed_process(postgres_cluster, api_app, monke
         interrupted = planned.moves[0]
         cid = interrupted.contest_id
         log = tmp_path / "rebalancer.log"
+        target_lock = None
+        if action == "add-shard":
+            target_lock = postgres_cluster.connect(interrupted.target)
+            target_lock.execute("LOCK TABLE contests IN SHARE MODE")
         process = _rebalance_process(action, log)
         try:
+            def paused():
+                if target_lock is not None:
+                    return postgres_cluster.execute(
+                        interrupted.source, "SELECT migration_state FROM contests WHERE contest_id = %s", (cid,)
+                    ) == [("MIGRATING",)]
+                return "READY TO KILL" in log.read_text(encoding="utf-8")
+
             deadline = time.monotonic() + 20
-            while "READY TO KILL" not in log.read_text(encoding="utf-8"):
+            while not paused():
                 assert process.poll() is None and time.monotonic() < deadline, log.read_text(encoding="utf-8")
                 time.sleep(0.1)
             assert postgres_cluster.execute(
@@ -178,10 +186,18 @@ def test_rebalance_checksums_and_killed_process(postgres_cluster, api_app, monke
             stable_headers, stable_sid = submitted[unchanged_id]
             assert client.post("/api/v1/submissions", json=_body(contests[unchanged_id]),
                                headers=stable_headers).json()["submissionId"] == stable_sid
+            if action == "add-shard":
+                accepted = client.post("/api/v1/submissions", json=_body(contests[unchanged_id]),
+                                       headers={"Idempotency-Key": str(uuid4())})
+                assert accepted.status_code == 202, accepted.text
         finally:
             process.kill()
             process.wait(timeout=15)
+            if target_lock is not None:
+                target_lock.rollback()
+                target_lock.close()
         assert process.returncode != 0
+        snapshots = {cid: _snapshot(postgres_cluster, old_ring.owner(cid), cid) for cid in contests}
 
         result = asyncio.run(_move(settings, action))
         assert {(move.contest_id, move.source, move.target) for move in result.moves} == expected

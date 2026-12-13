@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 from enum import Enum
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -116,3 +117,4 @@ class StandingsResponse(BaseModel):
     contest_id: str
     frozen: bool = False
     rows: list[StandingRow]
+    result_state: Literal["preliminary", "final"] | None = None

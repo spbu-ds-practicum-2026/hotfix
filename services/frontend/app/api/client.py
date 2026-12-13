@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
@@ -26,34 +27,36 @@ OPEN_CONTEST_ID = "11111111-1111-1111-1111-111111111111"
 FROZEN_CONTEST_ID = "22222222-2222-2222-2222-222222222222"
 EMPTY_CONTEST_ID = "33333333-3333-3333-3333-333333333333"
 TIEBREAK_CONTEST_ID = "44444444-4444-4444-4444-444444444444"
+MOCK_CONTEST_START = datetime.now(UTC) - timedelta(hours=1)
+MOCK_CONTEST_END = MOCK_CONTEST_START + timedelta(days=30)
 
 MOCK_CONTESTS: dict[str, Contest] = {
     OPEN_CONTEST_ID: Contest(
         contest_id=OPEN_CONTEST_ID,
         name="Practice Round — ICPC",
-        starts_at="2026-10-01T09:00:00Z",
-        ends_at="2026-12-01T18:00:00Z",
+        starts_at=MOCK_CONTEST_START.isoformat(),
+        ends_at=MOCK_CONTEST_END.isoformat(),
         is_frozen=False,
     ),
     FROZEN_CONTEST_ID: Contest(
         contest_id=FROZEN_CONTEST_ID,
         name="Frozen Demo",
-        starts_at="2026-10-01T09:00:00Z",
-        ends_at="2026-12-01T18:00:00Z",
+        starts_at=MOCK_CONTEST_START.isoformat(),
+        ends_at=MOCK_CONTEST_END.isoformat(),
         is_frozen=True,
     ),
     EMPTY_CONTEST_ID: Contest(
         contest_id=EMPTY_CONTEST_ID,
         name="Empty Standings Demo",
-        starts_at="2026-10-01T09:00:00Z",
-        ends_at="2026-12-01T18:00:00Z",
+        starts_at=MOCK_CONTEST_START.isoformat(),
+        ends_at=MOCK_CONTEST_END.isoformat(),
         is_frozen=False,
     ),
     TIEBREAK_CONTEST_ID: Contest(
         contest_id=TIEBREAK_CONTEST_ID,
         name="Tie-Break Demo",
-        starts_at="2026-10-01T09:00:00Z",
-        ends_at="2026-12-01T18:00:00Z",
+        starts_at=MOCK_CONTEST_START.isoformat(),
+        ends_at=MOCK_CONTEST_END.isoformat(),
         is_frozen=False,
     ),
 }
@@ -413,6 +416,7 @@ class ApiClient:
         return StandingsResponse(
             contest_id=data["contestId"],
             frozen=data.get("frozen", False),
+            result_state=data.get("resultState"),
             rows=[
                 StandingRow(
                     rank=row["rank"],

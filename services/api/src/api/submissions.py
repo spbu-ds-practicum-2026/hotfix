@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -35,6 +36,7 @@ from storage.repositories import (
 from storage.shard_router.router import ShardRouter
 
 router = APIRouter(prefix="/api/v1")
+logger = logging.getLogger("uvicorn.error")
 
 
 def get_shard_router() -> ShardRouter:
@@ -106,6 +108,12 @@ async def create_submission(
         raise contest_not_open() from None
     except (StorageUnavailableError, DuplicateRecordError):
         raise temporarily_unavailable() from None
+    logger.info(
+        "POST /api/v1/submissions 202 submissionId=%s status=%s replay=%s",
+        result.submission.submission_id,
+        result.submission.status.value,
+        not result.is_new,
+    )
     return _to_create_response(result.submission)
 
 

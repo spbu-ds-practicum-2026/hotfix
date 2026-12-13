@@ -25,6 +25,12 @@
             {% endif %}
         </div>
 
+        {% if standings.result_state == "preliminary" %}
+        <p>Предварительные результаты</p>
+        {% elif standings.result_state == "final" %}
+        <p>Итоговые результаты</p>
+        {% endif %}
+
         {% if frozen %}
         <div class="banner banner-frozen">
             Таблица заморожена: проверки продолжаются, публичные результаты не обновляются до снятия freeze.
