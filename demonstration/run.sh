@@ -39,7 +39,9 @@ case "${1:-help}" in
   integration-1)
     with_processing_stopped docker compose run --rm --no-deps api \
       python -m storage.scripts.check_atomicity
+    "$python_bin" -m pytest -vs tests/processing_tests/test_outbox_publisher.py
     live_test test_integration_1_outbox_survives_broker_outage
+    live_test test_integration_1_publisher_crash_after_confirm
     ;;
   integration-2)
     contest_id=$(docker compose exec -T api python -c \
