@@ -25,7 +25,9 @@ def _group_by_team(
     return by_team
 
 
-def standings_are_final(contest: Contest, saved: Standings, repo: DomainRepository) -> bool:
+def standings_are_final(
+    contest: Contest, saved: Standings, repo: DomainRepository
+) -> bool:
     if saved.frozen or contest.migration_state == "MIGRATING":
         return False
     attempts = repo.list_submissions(contest.contest_id)
@@ -55,7 +57,9 @@ def recalculate_contest(contest_id: UUID, repo: DomainRepository) -> Standings:
             problems=problems,
             attempts_by_team=_group_by_team(completed_attempts),
             frozen=contest.is_frozen,
-            last_event_sequence=existing.last_event_sequence if existing is not None else 0,
+            last_event_sequence=existing.last_event_sequence
+            if existing is not None
+            else 0,
         )
 
         if not contest.is_frozen:
@@ -104,7 +108,9 @@ def freeze_contest(contest_id: UUID, repo: DomainRepository) -> Standings:
             problems=problems,
             attempts_by_team=_group_by_team(completed_attempts),
             frozen=True,
-            last_event_sequence=existing.last_event_sequence if existing is not None else 0,
+            last_event_sequence=existing.last_event_sequence
+            if existing is not None
+            else 0,
         )
         tx.set_freeze(True)
         tx.save_standings(frozen_standings)
@@ -125,7 +131,9 @@ def unfreeze_contest(contest_id: UUID, repo: DomainRepository) -> Standings:
             problems=problems,
             attempts_by_team=_group_by_team(completed_attempts),
             frozen=False,
-            last_event_sequence=existing.last_event_sequence if existing is not None else 0,
+            last_event_sequence=existing.last_event_sequence
+            if existing is not None
+            else 0,
         )
         tx.save_standings(unfrozen_standings)
         return unfrozen_standings
@@ -153,7 +161,9 @@ class StandingsService:
         self.problems: dict[UUID, Problem] = {p.problem_id: p for p in problems}
         self.attempts: list[SubmissionAttempt] = list(initial_attempts or [])
         self.processed_event_ids: set[UUID] = set()
-        self.processed_submission_ids: set[UUID] = {a.submission_id for a in self.attempts}
+        self.processed_submission_ids: set[UUID] = {
+            a.submission_id for a in self.attempts
+        }
         self.include_team_names = include_team_names
         self.filter_problems_with_no_attempts = filter_problems_with_no_attempts
         self.last_sequence: int = 0
@@ -221,7 +231,10 @@ class StandingsService:
         submitted_at: datetime,
         sequence: int = 1,
     ) -> bool:
-        if event_id in self.processed_event_ids or submission_id in self.processed_submission_ids:
+        if (
+            event_id in self.processed_event_ids
+            or submission_id in self.processed_submission_ids
+        ):
             return False
 
         if isinstance(verdict, str):
@@ -240,7 +253,6 @@ class StandingsService:
         self.processed_event_ids.add(event_id)
         self.processed_submission_ids.add(submission_id)
 
-        if sequence > self.last_sequence:
-            self.last_sequence = sequence
+        self.last_sequence = max(self.last_sequence, sequence)
 
         return True

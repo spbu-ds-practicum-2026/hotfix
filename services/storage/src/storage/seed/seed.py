@@ -218,8 +218,22 @@ class SeedContest:
 
 def _problems(prefix: str) -> tuple[tuple[UUID, str, str, int, int, str], ...]:
     return (
-        (seed_ids.stable_uuid(f"problem:{prefix}:a"), "A", "Sum of Two Numbers", 1000, 262144, f"tests/{prefix}/a"),
-        (seed_ids.stable_uuid(f"problem:{prefix}:b"), "B", "Shortest Path", 2000, 262144, f"tests/{prefix}/b"),
+        (
+            seed_ids.stable_uuid(f"problem:{prefix}:a"),
+            "A",
+            "Sum of Two Numbers",
+            1000,
+            262144,
+            f"tests/{prefix}/a",
+        ),
+        (
+            seed_ids.stable_uuid(f"problem:{prefix}:b"),
+            "B",
+            "Shortest Path",
+            2000,
+            262144,
+            f"tests/{prefix}/b",
+        ),
     )
 
 
@@ -237,7 +251,14 @@ DEMO_CONTEST = SeedContest(
     ends_at=CONTEST_ENDS_AT,
     teams=((seed_ids.TEAM_ALPHA_ID, "Alpha"), (seed_ids.TEAM_BETA_ID, "Beta")),
     problems=(
-        (seed_ids.PROBLEM_A_ID, "A", "Sum of Two Numbers", 1000, 262144, "tests/demo/a"),
+        (
+            seed_ids.PROBLEM_A_ID,
+            "A",
+            "Sum of Two Numbers",
+            1000,
+            262144,
+            "tests/demo/a",
+        ),
         (seed_ids.PROBLEM_B_ID, "B", "Shortest Path", 2000, 262144, "tests/demo/b"),
     ),
     with_submissions=True,
@@ -258,10 +279,17 @@ OPEN_CONTESTS = tuple(
 ALL_CONTESTS = (DEMO_CONTEST, *OPEN_CONTESTS)
 
 
-async def _seed_contest(connection: AsyncConnection, contest: SeedContest) -> dict[str, int]:
+async def _seed_contest(
+    connection: AsyncConnection, contest: SeedContest
+) -> dict[str, int]:
     inserted = {
-        "contests": 0, "standings": 0, "teams": 0, "problems": 0,
-        "submissions": 0, "idempotency_keys": 0, "outbox_events": 0,
+        "contests": 0,
+        "standings": 0,
+        "teams": 0,
+        "problems": 0,
+        "submissions": 0,
+        "idempotency_keys": 0,
+        "outbox_events": 0,
     }
     inserted["contests"] += (
         await connection.execute(
@@ -275,15 +303,25 @@ async def _seed_contest(connection: AsyncConnection, contest: SeedContest) -> di
         )
     ).rowcount
     inserted["standings"] += (
-        await connection.execute(INSERT_STANDINGS_SQL, {"contest_id": contest.contest_id})
+        await connection.execute(
+            INSERT_STANDINGS_SQL, {"contest_id": contest.contest_id}
+        )
     ).rowcount
     for team_id, name in contest.teams:
         inserted["teams"] += (
             await connection.execute(
-                INSERT_TEAM_SQL, {"team_id": team_id, "contest_id": contest.contest_id, "name": name}
+                INSERT_TEAM_SQL,
+                {"team_id": team_id, "contest_id": contest.contest_id, "name": name},
             )
         ).rowcount
-    for problem_id, code, title, time_limit_ms, memory_limit_kb, test_config_reference in contest.problems:
+    for (
+        problem_id,
+        code,
+        title,
+        time_limit_ms,
+        memory_limit_kb,
+        test_config_reference,
+    ) in contest.problems:
         inserted["problems"] += (
             await connection.execute(
                 INSERT_PROBLEM_SQL,
@@ -304,7 +342,9 @@ async def _seed_contest(connection: AsyncConnection, contest: SeedContest) -> di
     return inserted
 
 
-async def _seed_submissions(connection: AsyncConnection, contest: SeedContest) -> dict[str, int]:
+async def _seed_submissions(
+    connection: AsyncConnection, contest: SeedContest
+) -> dict[str, int]:
     inserted = {"submissions": 0, "idempotency_keys": 0, "outbox_events": 0}
     for item in SEED_SUBMISSIONS:
         source_code = SOURCE_CODE
@@ -332,8 +372,12 @@ async def _seed_submissions(connection: AsyncConnection, contest: SeedContest) -
                     "sequence": item.sequence,
                     "fencing_token": item.fencing_token,
                     "attempt_count": item.attempt_count,
-                    "lease_until": finished_at + timedelta(seconds=30) if item.has_lease else None,
-                    "worker_id": seed_ids.stable_uuid("worker:demo") if item.has_lease else None,
+                    "lease_until": finished_at + timedelta(seconds=30)
+                    if item.has_lease
+                    else None,
+                    "worker_id": seed_ids.stable_uuid("worker:demo")
+                    if item.has_lease
+                    else None,
                     "last_error": item.last_error,
                     "created_at": created_at,
                     "updated_at": finished_at,
@@ -397,7 +441,9 @@ async def _seed_submissions(connection: AsyncConnection, contest: SeedContest) -
                         "schema_version": event.schema_version,
                         "payload": event.payload,
                         "created_at": event.created_at,
-                        "published_at": event.created_at + timedelta(seconds=1) if is_published else None,
+                        "published_at": event.created_at + timedelta(seconds=1)
+                        if is_published
+                        else None,
                     },
                 )
             ).rowcount
@@ -413,7 +459,11 @@ async def seed(forced_shard: int | None = None) -> dict[UUID, int]:
     totals: dict[str, int] = {}
     try:
         for contest in ALL_CONTESTS:
-            shard_id = forced_shard if forced_shard is not None else ring.owner(contest.contest_id)
+            shard_id = (
+                forced_shard
+                if forced_shard is not None
+                else ring.owner(contest.contest_id)
+            )
             if shard_id not in engines:
                 engines[shard_id] = create_database_engine(shard_id)
             async with engines[shard_id].begin() as connection:
@@ -431,9 +481,14 @@ async def seed(forced_shard: int | None = None) -> dict[UUID, int]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Загрузка демо-данных VERDICT на шарды-владельцы")
+    parser = argparse.ArgumentParser(
+        description="Загрузка демо-данных VERDICT на шарды-владельцы"
+    )
     parser.add_argument(
-        "--shard", type=int, default=None, help="принудительно загрузить всё на один шард (по умолчанию — по кольцу)"
+        "--shard",
+        type=int,
+        default=None,
+        help="принудительно загрузить всё на один шард (по умолчанию — по кольцу)",
     )
     arguments = parser.parse_args()
     asyncio.run(seed(arguments.shard))

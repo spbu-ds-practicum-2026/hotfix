@@ -1,16 +1,15 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from domain.repository import ShardedDomainRepository, SqlDomainRepository
-from fastapi import FastAPI
-from sqlalchemy import create_engine
-from storage.shard_router.router import ShardRouter
-
 from api.contests import get_domain_repository
 from api.contests import router as contests_router
 from api.error_handlers import register_error_handlers
 from api.submissions import get_shard_router
 from api.submissions import router as submissions_router
+from domain.repository import ShardedDomainRepository, SqlDomainRepository
+from fastapi import FastAPI
+from sqlalchemy import create_engine
+from storage.shard_router.router import ShardRouter
 
 
 @asynccontextmanager
@@ -23,7 +22,10 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         for shard_id, shard in shard_router.settings.shards.items()
     }
     domain_repository = ShardedDomainRepository(
-        {shard_id: SqlDomainRepository(engine) for shard_id, engine in sync_engines.items()},
+        {
+            shard_id: SqlDomainRepository(engine)
+            for shard_id, engine in sync_engines.items()
+        },
         shard_selector=shard_router.shard_for_contest,
     )
     application.dependency_overrides[get_shard_router] = lambda: shard_router

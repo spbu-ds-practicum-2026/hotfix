@@ -39,7 +39,9 @@ class ShardSettings:
 
 @dataclass(frozen=True)
 class StorageSettings:
-    shards: dict[int, ShardSettings]  # все настроенные шарды (в том числе ещё не активные)
+    shards: dict[
+        int, ShardSettings
+    ]  # все настроенные шарды (в том числе ещё не активные)
     active_shards: tuple[int, ...]  # шарды, на кольце которых сейчас лежат контесты
     virtual_nodes: int
     retry_base_delay_seconds: float
@@ -74,7 +76,9 @@ def load_settings(environment: Mapping[str, str] | None = None) -> StorageSettin
             password=_required(environment, f"{prefix}_PASSWORD"),
         )
     if not shards:
-        raise RuntimeError("Не настроены переменные POSTGRES_SHARD_<N>_* (см. .env.example)")
+        raise RuntimeError(
+            "Не настроены переменные POSTGRES_SHARD_<N>_* (см. .env.example)"
+        )
     active = parse_active_shards(environment.get("ACTIVE_SHARDS"))
     unknown = [shard_id for shard_id in active if shard_id not in shards]
     if unknown:
@@ -83,6 +87,8 @@ def load_settings(environment: Mapping[str, str] | None = None) -> StorageSettin
         shards=shards,
         active_shards=active,
         virtual_nodes=virtual_nodes_from_environment(environment),
-        retry_base_delay_seconds=float(environment.get("RETRY_BASE_DELAY_SECONDS") or 2),
+        retry_base_delay_seconds=float(
+            environment.get("RETRY_BASE_DELAY_SECONDS") or 2
+        ),
         retry_max_delay_seconds=float(environment.get("RETRY_MAX_DELAY_SECONDS") or 30),
     )

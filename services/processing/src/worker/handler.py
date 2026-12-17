@@ -15,6 +15,7 @@ from judge0.adapter import (
     to_verdict,
 )
 from retry.policy import attempts_exhausted, backoff_delay_seconds
+
 from worker.ports import (
     AckDecision,
     Claim,
@@ -40,7 +41,7 @@ SUPPORTED_SCHEMA_VERSION = 1
 def parse_submission_id(body: str) -> UUID:
     data = json.loads(body)
     if not isinstance(data, dict):
-        raise ValueError("message body must be a JSON object")
+        raise TypeError("message body must be a JSON object")
     if data.get("schemaVersion") != SUPPORTED_SCHEMA_VERSION:
         raise ValueError(f"unsupported schemaVersion: {data.get('schemaVersion')}")
     value = data.get("submissionId")
@@ -140,7 +141,9 @@ class SubmissionHandler:
         store = claim.store if claim.store is not None else self._store
         data = await store.load_for_judging(submission_id)
         if data is None:
-            await self._fail_permanently(delivery, claim, store, "submission data not found")
+            await self._fail_permanently(
+                delivery, claim, store, "submission data not found"
+            )
             return AckDecision.ACK
 
         try:
@@ -158,9 +161,7 @@ class SubmissionHandler:
             await self._handle_judge_failure(delivery, claim, store, error)
             return AckDecision.ACK
 
-        outcome = await store.write_result(
-            submission_id, claim.fencing_token, verdict
-        )
+        outcome = await store.write_result(submission_id, claim.fencing_token, verdict)
         if outcome is WriteResultOutcome.STALE_TOKEN:
             logger.warning(
                 "stale result dropped submissionId=%s eventId=%s attemptId=%s fencingToken=%s",
@@ -180,7 +181,9 @@ class SubmissionHandler:
             )
         return AckDecision.ACK
 
-    async def _run_judge(self, claim: Claim, store: WorkerStore, data: JudgingData) -> Verdict:
+    async def _run_judge(
+        self, claim: Claim, store: WorkerStore, data: JudgingData
+    ) -> Verdict:
         judge_submission_id = await self._judge.submit(
             data.source_code, data.language, data.time_limit_ms, data.memory_limit_kb
         )
@@ -197,7 +200,9 @@ class SubmissionHandler:
                 raise JudgeTimeoutError("no final result within the time limit")
             if now - last_heartbeat >= self._settings.heartbeat_seconds:
                 extended = await store.extend_lease(
-                    claim.submission_id, claim.fencing_token, self._settings.lease_seconds
+                    claim.submission_id,
+                    claim.fencing_token,
+                    self._settings.lease_seconds,
                 )
                 if not extended:
                     raise LeaseLostError()

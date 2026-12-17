@@ -86,23 +86,35 @@ def _json_value(value: Any) -> str:
 
 
 class Rebalancer:
-    def __init__(self, settings: StorageSettings, router: ShardRouter | None = None) -> None:
+    def __init__(
+        self, settings: StorageSettings, router: ShardRouter | None = None
+    ) -> None:
         self.settings = settings
         self.router = router or ShardRouter(settings)
 
     # ------------------------------------------------------------------ команды
 
-    async def add_shard(self, shard_id: int, *, dry_run: bool = False) -> RebalanceReport:
+    async def add_shard(
+        self, shard_id: int, *, dry_run: bool = False
+    ) -> RebalanceReport:
         if shard_id not in self.settings.shards:
-            raise RebalanceError(f"Шард {shard_id} не настроен в .env (POSTGRES_SHARD_{shard_id}_*)")
+            raise RebalanceError(
+                f"Шард {shard_id} не настроен в .env (POSTGRES_SHARD_{shard_id}_*)"
+            )
         if shard_id in self.settings.active_shards:
             raise RebalanceError(f"Шард {shard_id} уже в ACTIVE_SHARDS")
-        return await self.rebalance(sorted({*self.settings.active_shards, shard_id}), dry_run=dry_run)
+        return await self.rebalance(
+            sorted({*self.settings.active_shards, shard_id}), dry_run=dry_run
+        )
 
-    async def remove_shard(self, shard_id: int, *, dry_run: bool = False) -> RebalanceReport:
+    async def remove_shard(
+        self, shard_id: int, *, dry_run: bool = False
+    ) -> RebalanceReport:
         if shard_id not in self.settings.active_shards:
             raise RebalanceError(f"Шард {shard_id} не входит в ACTIVE_SHARDS")
-        remaining = [shard for shard in self.settings.active_shards if shard != shard_id]
+        remaining = [
+            shard for shard in self.settings.active_shards if shard != shard_id
+        ]
         if not remaining:
             raise RebalanceError("Нельзя удалить последний шард")
         return await self.rebalance(remaining, dry_run=dry_run)
@@ -112,20 +124,28 @@ class Rebalancer:
         result: dict[int, int] = {}
         for shard_id in self.router.configured_shard_ids:
             async with self.router.engine(shard_id).connect() as connection:
-                result[shard_id] = (await connection.execute(text("SELECT count(*) FROM contests"))).scalar_one()
+                result[shard_id] = (
+                    await connection.execute(text("SELECT count(*) FROM contests"))
+                ).scalar_one()
         return result
 
-    async def rebalance(self, target_shards: list[int], *, dry_run: bool = False) -> RebalanceReport:
+    async def rebalance(
+        self, target_shards: list[int], *, dry_run: bool = False
+    ) -> RebalanceReport:
         new_ring = ShardRing(target_shards, self.settings.virtual_nodes)
         if dry_run:
             return await self._execute_plan(new_ring, dry_run=True)
         coordinator = self.router.configured_shard_ids[0]
         async with self.router.engine(coordinator).begin() as lock_connection:
-            if not await lock_connection.scalar(text("SELECT pg_try_advisory_xact_lock(1447380036, 1)")):
+            if not await lock_connection.scalar(
+                text("SELECT pg_try_advisory_xact_lock(1447380036, 1)")
+            ):
                 raise RebalanceError("Перебалансировка уже выполняется")
             return await self._execute_plan(new_ring, dry_run=False)
 
-    async def _execute_plan(self, new_ring: ShardRing, *, dry_run: bool) -> RebalanceReport:
+    async def _execute_plan(
+        self, new_ring: ShardRing, *, dry_run: bool
+    ) -> RebalanceReport:
         planned: list[MoveResult] = []
         unchanged: set[UUID] = set()
         for source in self.router.configured_shard_ids:
@@ -133,7 +153,9 @@ class Rebalancer:
                 contest_ids = [
                     UUID(str(value))
                     for value in (
-                        await connection.execute(text("SELECT contest_id FROM contests ORDER BY contest_id"))
+                        await connection.execute(
+                            text("SELECT contest_id FROM contests ORDER BY contest_id")
+                        )
                     ).scalars()
                 ]
             for contest_id in contest_ids:
@@ -143,14 +165,21 @@ class Rebalancer:
                 else:
                     planned.append(MoveResult(contest_id, source, target, "planned"))
         unchanged.difference_update(move.contest_id for move in planned)
-        moves = planned if dry_run else [
-            await self._move_contest(move.contest_id, move.source, move.target) for move in planned
-        ]
+        moves = (
+            planned
+            if dry_run
+            else [
+                await self._move_contest(move.contest_id, move.source, move.target)
+                for move in planned
+            ]
+        )
         return RebalanceReport(new_ring.shard_ids, moves, len(unchanged))
 
     # ------------------------------------------------------------------ перенос одного контеста
 
-    async def _move_contest(self, contest_id: UUID, source: int, target: int) -> MoveResult:
+    async def _move_contest(
+        self, contest_id: UUID, source: int, target: int
+    ) -> MoveResult:
         source_engine = self.router.engine(source)
         target_engine = self.router.engine(target)
         parameters = {"contest_id": contest_id}
@@ -158,17 +187,23 @@ class Rebalancer:
         async with target_engine.connect() as connection:
             already_copied = (
                 await connection.execute(
-                    text("SELECT 1 FROM contests WHERE contest_id = :contest_id"), parameters
+                    text("SELECT 1 FROM contests WHERE contest_id = :contest_id"),
+                    parameters,
                 )
             ).first() is not None
 
         if already_copied:
             async with source_engine.connect() as connection:
                 state = await connection.scalar(
-                    text("SELECT migration_state FROM contests WHERE contest_id = :contest_id"), parameters
+                    text(
+                        "SELECT migration_state FROM contests WHERE contest_id = :contest_id"
+                    ),
+                    parameters,
                 )
             if state != "MIGRATING":
-                raise RebalanceError(f"Контест {contest_id}: источник активен при наличии копии на приёмнике")
+                raise RebalanceError(
+                    f"Контест {contest_id}: источник активен при наличии копии на приёмнике"
+                )
             # Копия уже закоммичена целиком. Активируем её и чистим источник, сохраняя новые записи.
             async with target_engine.begin() as connection:
                 await self._set_state(connection, contest_id, "ACTIVE")
@@ -181,12 +216,14 @@ class Rebalancer:
 
         # Шаг 2: копирование всех строк контеста одной транзакцией на целевом шарде.
         copied: dict[str, int] = {}
-        async with source_engine.connect() as source_connection:
-            async with target_engine.begin() as target_connection:
-                for table in TABLES:
-                    copied[table.name] = await self._copy_table(
-                        source_connection, target_connection, table, contest_id
-                    )
+        async with (
+            source_engine.connect() as source_connection,
+            target_engine.begin() as target_connection,
+        ):
+            for table in TABLES:
+                copied[table.name] = await self._copy_table(
+                    source_connection, target_connection, table, contest_id
+                )
 
         # Шаг 3: после COMMIT копия становится активной.
         async with target_engine.begin() as connection:
@@ -196,14 +233,20 @@ class Rebalancer:
         await self._delete_from_source(source, contest_id)
         return MoveResult(contest_id, source, target, "copied_and_deleted", copied)
 
-    async def _set_state(self, connection: AsyncConnection, contest_id: UUID, state: str) -> None:
+    async def _set_state(
+        self, connection: AsyncConnection, contest_id: UUID, state: str
+    ) -> None:
         # Тот же порядок блокировок, что при freeze и пересчёте standings.
         await connection.execute(
-            text("SELECT contest_id FROM standings WHERE contest_id = :contest_id FOR UPDATE"),
+            text(
+                "SELECT contest_id FROM standings WHERE contest_id = :contest_id FOR UPDATE"
+            ),
             {"contest_id": contest_id},
         )
         await connection.execute(
-            text("UPDATE contests SET migration_state = :state WHERE contest_id = :contest_id"),
+            text(
+                "UPDATE contests SET migration_state = :state WHERE contest_id = :contest_id"
+            ),
             {"state": state, "contest_id": contest_id},
         )
 
@@ -216,14 +259,20 @@ class Rebalancer:
     ) -> int:
         parameters = {"contest_id": contest_id}
         rows = (
-            await source_connection.execute(
-                text(f"SELECT * FROM {table.name} WHERE {table.where}"), parameters
+            (
+                await source_connection.execute(
+                    text(f"SELECT * FROM {table.name} WHERE {table.where}"), parameters
+                )
             )
-        ).mappings().all()
+            .mappings()
+            .all()
+        )
         if rows:
             columns = list(rows[0].keys())
             placeholders = [
-                f"CAST(:{column} AS jsonb)" if column in table.json_columns else f":{column}"
+                f"CAST(:{column} AS jsonb)"
+                if column in table.json_columns
+                else f":{column}"
                 for column in columns
             ]
             statement = text(
@@ -233,7 +282,9 @@ class Rebalancer:
                 statement,
                 [
                     {
-                        column: _json_value(row[column]) if column in table.json_columns else row[column]
+                        column: _json_value(row[column])
+                        if column in table.json_columns
+                        else row[column]
                         for column in columns
                     }
                     for row in rows
@@ -241,7 +292,8 @@ class Rebalancer:
             )
         copied = (
             await target_connection.execute(
-                text(f"SELECT count(*) FROM {table.name} WHERE {table.where}"), parameters
+                text(f"SELECT count(*) FROM {table.name} WHERE {table.where}"),
+                parameters,
             )
         ).scalar_one()
         if copied != len(rows):
@@ -255,5 +307,6 @@ class Rebalancer:
         async with self.router.engine(source).begin() as connection:
             for table in reversed(TABLES):
                 await connection.execute(
-                    text(f"DELETE FROM {table.name} WHERE {table.where}"), {"contest_id": contest_id}
+                    text(f"DELETE FROM {table.name} WHERE {table.where}"),
+                    {"contest_id": contest_id},
                 )

@@ -13,7 +13,7 @@ import argparse
 import asyncio
 import hashlib
 import sys
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import text
@@ -55,11 +55,15 @@ def _new_submission() -> NewSubmission:
     )
 
 
-async def _status(engine: AsyncEngine, submission_id: UUID) -> tuple[str, str | None, int, int]:
+async def _status(
+    engine: AsyncEngine, submission_id: UUID
+) -> tuple[str, str | None, int, int]:
     async with engine.connect() as connection:
         row = (
             await connection.execute(
-                text("SELECT status, verdict, fencing_token, sequence FROM submissions WHERE submission_id = :id"),
+                text(
+                    "SELECT status, verdict, fencing_token, sequence FROM submissions WHERE submission_id = :id"
+                ),
                 {"id": submission_id},
             )
         ).one()
@@ -73,7 +77,9 @@ async def _execute(engine: AsyncEngine, sql: str, parameters: dict) -> None:
 
 async def run_checks(shard_index: int) -> bool:
     engine = create_database_engine(shard_index)
-    repository = SubmissionRepository(engine, retry_base_delay_seconds=2.0, retry_max_delay_seconds=30.0)
+    repository = SubmissionRepository(
+        engine, retry_base_delay_seconds=2.0, retry_max_delay_seconds=30.0
+    )
     all_passed = True
     created_ids: list[UUID] = []
     shielded: dict[UUID, datetime] = {}
@@ -95,11 +101,16 @@ async def run_checks(shard_index: int) -> bool:
         )
         try:
             await repository.create_submission_with_outbox(
-                rollback_submission, broken_event, rollback_key, hashlib.sha256(b"rollback").hexdigest()
+                rollback_submission,
+                broken_event,
+                rollback_key,
+                hashlib.sha256(b"rollback").hexdigest(),
             )
             report("ошибка вставки события откатывает всю транзакцию", False)
         except DuplicateRecordError:
-            submission_left = await repository.get_submission_by_id(rollback_submission.submission_id)
+            submission_left = await repository.get_submission_by_id(
+                rollback_submission.submission_id
+            )
             key_count = await _count(
                 engine,
                 "SELECT count(*) FROM idempotency_keys WHERE team_id = :team_id AND idempotency_key = :key",
@@ -120,9 +131,13 @@ async def run_checks(shard_index: int) -> bool:
             trace_id=submission.trace_id,
             occurred_at=submission.created_at,
         )
-        created = await repository.create_submission_with_outbox(submission, event, key, payload_hash)
+        created = await repository.create_submission_with_outbox(
+            submission, event, key, payload_hash
+        )
         outbox_count = await _count(
-            engine, "SELECT count(*) FROM outbox_events WHERE submission_id = :id", {"id": submission.submission_id}
+            engine,
+            "SELECT count(*) FROM outbox_events WHERE submission_id = :id",
+            {"id": submission.submission_id},
         )
         report(
             "успешное создание: submission в QUEUED, submitted_at = created_at, ровно одно событие в Outbox",
@@ -144,7 +159,9 @@ async def run_checks(shard_index: int) -> bool:
             payload_hash,
         )
         outbox_count_after = await _count(
-            engine, "SELECT count(*) FROM outbox_events WHERE submission_id = :id", {"id": submission.submission_id}
+            engine,
+            "SELECT count(*) FROM outbox_events WHERE submission_id = :id",
+            {"id": submission.submission_id},
         )
         report(
             "повтор с тем же ключом возвращает ту же отправку и не пишет событие",
@@ -159,7 +176,9 @@ async def run_checks(shard_index: int) -> bool:
             await repository.create_submission_with_outbox(
                 other,
                 build_submission_queued_event(
-                    submission_id=other.submission_id, trace_id=other.trace_id, occurred_at=other.created_at
+                    submission_id=other.submission_id,
+                    trace_id=other.trace_id,
+                    occurred_at=other.created_at,
                 ),
                 key,
                 hashlib.sha256(b"different body").hexdigest(),
@@ -179,7 +198,10 @@ async def run_checks(shard_index: int) -> bool:
         second = await repository.claim_submission(sid, worker_two, LEASE_SECONDS)
         report(
             "claim из QUEUED даёт fencingToken=1 и attempt_count=1; повторный claim невозможен",
-            first is not None and first.fencing_token == 1 and first.attempt_count == 1 and second is None,
+            first is not None
+            and first.fencing_token == 1
+            and first.attempt_count == 1
+            and second is None,
         )
 
         # 6. Запись с чужим токеном отбрасывается, строка не меняется.
@@ -187,7 +209,10 @@ async def run_checks(shard_index: int) -> bool:
         status, verdict, token, _ = await _status(engine, sid)
         report(
             "запись с неактуальным fencingToken -> stale_token, посылка не изменена",
-            stale is WriteResultOutcome.STALE_TOKEN and status == "PROCESSING" and verdict is None and token == 1,
+            stale is WriteResultOutcome.STALE_TOKEN
+            and status == "PROCESSING"
+            and verdict is None
+            and token == 1,
         )
 
         # 7. Аренда истекла: даже владелец токена не может записать результат (lease_until > now()).
@@ -199,7 +224,8 @@ async def run_checks(shard_index: int) -> bool:
         expired_write = await repository.write_result(sid, 1, Verdict.ACCEPTED)
         report(
             "запись при истёкшей аренде -> stale_token",
-            expired_write is WriteResultOutcome.STALE_TOKEN and (await _status(engine, sid))[0] == "PROCESSING",
+            expired_write is WriteResultOutcome.STALE_TOKEN
+            and (await _status(engine, sid))[0] == "PROCESSING",
         )
 
         # Чужие просроченные PROCESSING (демо-посылка s6) временно «продлеваем», чтобы Watchdog в проверке их не трогал.
@@ -216,7 +242,9 @@ async def run_checks(shard_index: int) -> bool:
             for other_row in others:
                 shielded[other_row.submission_id] = other_row.lease_until
                 await connection.execute(
-                    text("UPDATE submissions SET lease_until = now() + interval '1 day' WHERE submission_id = :id"),
+                    text(
+                        "UPDATE submissions SET lease_until = now() + interval '1 day' WHERE submission_id = :id"
+                    ),
                     {"id": other_row.submission_id},
                 )
 
@@ -229,11 +257,12 @@ async def run_checks(shard_index: int) -> bool:
             len(mine) == 1
             and mine[0].status is SubmissionStatus.RETRYING
             and status == "RETRYING"
-            and await repository.claim_submission(sid, worker_two, LEASE_SECONDS) is None,
+            and await repository.claim_submission(sid, worker_two, LEASE_SECONDS)
+            is None,
         )
 
         # 9. До next_attempt_at посылка не возвращается в очередь; после — QUEUED + новое queued-событие.
-        not_due = await repository.enqueue_due_retries(limit=10)
+        await repository.enqueue_due_retries(limit=10)
         status_before, _, _, _ = await _status(engine, sid)
         await _execute(
             engine,
@@ -249,7 +278,10 @@ async def run_checks(shard_index: int) -> bool:
         )
         report(
             "RETRYING -> QUEUED только после next_attempt_at, с новым событием submission.queued.v1",
-            status_before == "RETRYING" and status_after == "QUEUED" and queued_events == 2 and sequence_after >= 4,
+            status_before == "RETRYING"
+            and status_after == "QUEUED"
+            and queued_events == 2
+            and sequence_after >= 4,
         )
 
         # 10. Новый claim: токен 2. Старый worker (токен 1) получает stale_token, новый — success.
@@ -257,9 +289,7 @@ async def run_checks(shard_index: int) -> bool:
         old_write = await repository.write_result(sid, 1, Verdict.WRONG_ANSWER)
         new_write = await repository.write_result(sid, 2, Verdict.ACCEPTED)
         status, verdict, token, _ = await _status(engine, sid)
-        verdict_payload = (
-            await _fetch_verdict_event(engine, sid)
-        )
+        verdict_payload = await _fetch_verdict_event(engine, sid)
         report(
             "fencing: токен 1 -> stale_token, токен 2 -> success; результат записан ровно один раз",
             reclaimed is not None
@@ -287,12 +317,16 @@ async def run_checks(shard_index: int) -> bool:
         await repository.create_submission_with_outbox(
             failing,
             build_submission_queued_event(
-                submission_id=failing.submission_id, trace_id=failing.trace_id, occurred_at=failing.created_at
+                submission_id=failing.submission_id,
+                trace_id=failing.trace_id,
+                occurred_at=failing.created_at,
             ),
             uuid4(),
             hashlib.sha256(b"failing").hexdigest(),
         )
-        claim = await repository.claim_submission(failing.submission_id, worker_one, LEASE_SECONDS)
+        claim = await repository.claim_submission(
+            failing.submission_id, worker_one, LEASE_SECONDS
+        )
         marked = claim is not None and await repository.mark_system_error(
             failing.submission_id, claim.fencing_token, "Judge0 недоступен"
         )
@@ -304,7 +338,10 @@ async def run_checks(shard_index: int) -> bool:
         )
         report(
             "SYSTEM_ERROR: verdict = null и события submission.verdict.v1 нет",
-            marked and status == "SYSTEM_ERROR" and verdict is None and verdict_events == 0,
+            marked
+            and status == "SYSTEM_ERROR"
+            and verdict is None
+            and verdict_events == 0,
         )
 
         # 12. MIGRATING: создание -> ContestMigratingError, claim -> ContestMigratingError, запись -> stale_token.
@@ -313,12 +350,16 @@ async def run_checks(shard_index: int) -> bool:
         await repository.create_submission_with_outbox(
             pending,
             build_submission_queued_event(
-                submission_id=pending.submission_id, trace_id=pending.trace_id, occurred_at=pending.created_at
+                submission_id=pending.submission_id,
+                trace_id=pending.trace_id,
+                occurred_at=pending.created_at,
             ),
             uuid4(),
             hashlib.sha256(b"pending").hexdigest(),
         )
-        claimed = await repository.claim_submission(pending.submission_id, worker_one, LEASE_SECONDS)
+        claimed = await repository.claim_submission(
+            pending.submission_id, worker_one, LEASE_SECONDS
+        )
         await _execute(
             engine,
             "UPDATE contests SET migration_state = 'MIGRATING' WHERE contest_id = :id",
@@ -331,7 +372,9 @@ async def run_checks(shard_index: int) -> bool:
                 await repository.create_submission_with_outbox(
                     blocked,
                     build_submission_queued_event(
-                        submission_id=blocked.submission_id, trace_id=blocked.trace_id, occurred_at=blocked.created_at
+                        submission_id=blocked.submission_id,
+                        trace_id=blocked.trace_id,
+                        occurred_at=blocked.created_at,
                     ),
                     uuid4(),
                     hashlib.sha256(b"blocked").hexdigest(),
@@ -339,13 +382,16 @@ async def run_checks(shard_index: int) -> bool:
             except ContestMigratingError:
                 refused_create = True
             write_during_migration = (
-                await repository.write_result(pending.submission_id, claimed.fencing_token, Verdict.ACCEPTED)
+                await repository.write_result(
+                    pending.submission_id, claimed.fencing_token, Verdict.ACCEPTED
+                )
                 if claimed
                 else None
             )
             report(
                 "MIGRATING: создание отклоняется (503), запись результата отбрасывается (stale_token)",
-                refused_create and write_during_migration is WriteResultOutcome.STALE_TOKEN,
+                refused_create
+                and write_during_migration is WriteResultOutcome.STALE_TOKEN,
             )
         finally:
             await _execute(
@@ -362,9 +408,19 @@ async def run_checks(shard_index: int) -> bool:
             )
         for created_id in created_ids:
             parameters = {"id": created_id}
-            await _execute(engine, "DELETE FROM outbox_events WHERE submission_id = :id", parameters)
-            await _execute(engine, "DELETE FROM idempotency_keys WHERE submission_id = :id", parameters)
-            await _execute(engine, "DELETE FROM submissions WHERE submission_id = :id", parameters)
+            await _execute(
+                engine,
+                "DELETE FROM outbox_events WHERE submission_id = :id",
+                parameters,
+            )
+            await _execute(
+                engine,
+                "DELETE FROM idempotency_keys WHERE submission_id = :id",
+                parameters,
+            )
+            await _execute(
+                engine, "DELETE FROM submissions WHERE submission_id = :id", parameters
+            )
         await engine.dispose()
 
     return all_passed
@@ -386,17 +442,27 @@ async def _fetch_verdict_event(engine: AsyncEngine, submission_id: UUID) -> dict
     if not rows:
         return None
     payload = rows[0].payload
-    return {"count": len(rows), "payload": json.loads(payload) if isinstance(payload, str) else payload}
+    return {
+        "count": len(rows),
+        "payload": json.loads(payload) if isinstance(payload, str) else payload,
+    }
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Проверка хранилища на живой базе")
-    parser.add_argument("--shard", type=int, default=None, help="номер шарда (по умолчанию — владелец демо-контеста)")
+    parser.add_argument(
+        "--shard",
+        type=int,
+        default=None,
+        help="номер шарда (по умолчанию — владелец демо-контеста)",
+    )
     arguments = parser.parse_args()
     shard = arguments.shard
     if shard is None:
         settings = load_settings()
-        shard = ShardRing(settings.active_shards, settings.virtual_nodes).owner(seed_ids.CONTEST_ID)
+        shard = ShardRing(settings.active_shards, settings.virtual_nodes).owner(
+            seed_ids.CONTEST_ID
+        )
     print(f"проверка на шарде {shard}")
     sys.exit(0 if asyncio.run(run_checks(shard)) else 1)
 

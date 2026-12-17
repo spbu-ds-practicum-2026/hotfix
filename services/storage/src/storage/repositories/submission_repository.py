@@ -295,7 +295,9 @@ def _translated_storage_errors() -> Iterator[None]:
         raise StorageUnavailableError(f"База данных недоступна: {error}") from error
     except DBAPIError as error:
         if error.connection_invalidated:
-            raise StorageUnavailableError(f"Соединение с базой потеряно: {error}") from error
+            raise StorageUnavailableError(
+                f"Соединение с базой потеряно: {error}"
+            ) from error
         raise
 
 
@@ -367,17 +369,25 @@ def _to_outbox_event_record(row: Any) -> OutboxEventRecord:
 
 async def _contest_state(connection: AsyncConnection, contest_id: UUID) -> str | None:
     """Блокирует строку контеста FOR SHARE и возвращает migration_state (None — контеста на шарде нет)."""
-    return (await connection.execute(LOCK_CONTEST_SQL, {"contest_id": contest_id})).scalar_one_or_none()
+    return (
+        await connection.execute(LOCK_CONTEST_SQL, {"contest_id": contest_id})
+    ).scalar_one_or_none()
 
 
-async def _contest_id_of(connection: AsyncConnection, submission_id: UUID) -> UUID | None:
+async def _contest_id_of(
+    connection: AsyncConnection, submission_id: UUID
+) -> UUID | None:
     value = (
-        await connection.execute(SELECT_CONTEST_OF_SUBMISSION_SQL, {"submission_id": submission_id})
+        await connection.execute(
+            SELECT_CONTEST_OF_SUBMISSION_SQL, {"submission_id": submission_id}
+        )
     ).scalar_one_or_none()
     return None if value is None else _as_uuid(value)
 
 
-async def _insert_outbox_event(connection: AsyncConnection, event: NewOutboxEvent) -> None:
+async def _insert_outbox_event(
+    connection: AsyncConnection, event: NewOutboxEvent
+) -> None:
     await connection.execute(
         INSERT_OUTBOX_EVENT_SQL,
         {
@@ -424,14 +434,22 @@ class SubmissionRepository:
         """
         with _translated_storage_errors():
             async with self._engine.begin() as connection:
-                key_row = await self._find_key(connection, submission.team_id, idempotency_key)
-                contest_id = submission.contest_id if key_row is None else key_row.contest_id
+                key_row = await self._find_key(
+                    connection, submission.team_id, idempotency_key
+                )
+                contest_id = (
+                    submission.contest_id if key_row is None else key_row.contest_id
+                )
                 contest = (
-                    await connection.execute(LOCK_CONTEST_SQL, {"contest_id": contest_id})
+                    await connection.execute(
+                        LOCK_CONTEST_SQL, {"contest_id": contest_id}
+                    )
                 ).first()
                 if contest is None:
                     if key_row is not None:
-                        raise ContestUnavailableError("Контест уже перенесён с этого шарда")
+                        raise ContestUnavailableError(
+                            "Контест уже перенесён с этого шарда"
+                        )
                     raise ContestNotFoundError()
                 if contest.migration_state != ACTIVE:
                     raise ContestMigratingError("Контест переносится на другой шард")
@@ -439,12 +457,14 @@ class SubmissionRepository:
                     return await self._replay(connection, key_row, payload_hash)
 
                 team = await connection.scalar(
-                    SELECT_TEAM_SQL, {"contest_id": contest_id, "team_id": submission.team_id}
+                    SELECT_TEAM_SQL,
+                    {"contest_id": contest_id, "team_id": submission.team_id},
                 )
                 if team is None:
                     raise TeamNotFoundError()
                 problem = await connection.scalar(
-                    SELECT_PROBLEM_SQL, {"contest_id": contest_id, "problem_id": submission.problem_id}
+                    SELECT_PROBLEM_SQL,
+                    {"contest_id": contest_id, "problem_id": submission.problem_id},
                 )
                 if problem is None:
                     raise ProblemNotFoundError()
@@ -462,9 +482,13 @@ class SubmissionRepository:
                 )
                 if claimed.first() is None:
                     # Параллельный запрос с тем же ключом успел раньше и уже закоммитился.
-                    key_row = await self._find_key(connection, submission.team_id, idempotency_key)
+                    key_row = await self._find_key(
+                        connection, submission.team_id, idempotency_key
+                    )
                     if key_row is None:
-                        raise DuplicateRecordError("Не удалось занять ключ идемпотентности")
+                        raise DuplicateRecordError(
+                            "Не удалось занять ключ идемпотентности"
+                        )
                     return await self._replay(connection, key_row, payload_hash)
 
                 await connection.execute(
@@ -484,13 +508,19 @@ class SubmissionRepository:
                 created = await connection.execute(
                     SELECT_SUBMISSION_SQL, {"submission_id": submission.submission_id}
                 )
-                return CreateSubmissionResult(submission=_to_submission_record(created.one()), is_new=True)
+                return CreateSubmissionResult(
+                    submission=_to_submission_record(created.one()), is_new=True
+                )
 
-    async def get_submission_by_id(self, submission_id: UUID) -> SubmissionRecord | None:
+    async def get_submission_by_id(
+        self, submission_id: UUID
+    ) -> SubmissionRecord | None:
         """Возвращает отправку или None, если такой нет на этом шарде."""
         with _translated_storage_errors():
             async with self._engine.connect() as connection:
-                result = await connection.execute(SELECT_SUBMISSION_SQL, {"submission_id": submission_id})
+                result = await connection.execute(
+                    SELECT_SUBMISSION_SQL, {"submission_id": submission_id}
+                )
                 row = result.first()
                 return None if row is None else _to_submission_record(row)
 
@@ -506,7 +536,9 @@ class SubmissionRepository:
             raise ValueError("limit должен быть положительным")
         with _translated_storage_errors():
             async with self._engine.connect() as connection:
-                result = await connection.execute(SELECT_PENDING_OUTBOX_EVENTS_SQL, {"limit": limit})
+                result = await connection.execute(
+                    SELECT_PENDING_OUTBOX_EVENTS_SQL, {"limit": limit}
+                )
                 return [_to_outbox_event_record(row) for row in result]
 
     async def mark_outbox_event_published(self, event_id: UUID) -> bool:
@@ -516,17 +548,25 @@ class SubmissionRepository:
         """
         with _translated_storage_errors():
             async with self._engine.begin() as connection:
-                state = await connection.scalar(LOCK_CONTEST_OF_EVENT_SQL, {"event_id": event_id})
+                state = await connection.scalar(
+                    LOCK_CONTEST_OF_EVENT_SQL, {"event_id": event_id}
+                )
                 if state != ACTIVE:
                     return False
-                result = await connection.execute(MARK_OUTBOX_EVENT_PUBLISHED_SQL, {"event_id": event_id})
+                result = await connection.execute(
+                    MARK_OUTBOX_EVENT_PUBLISHED_SQL, {"event_id": event_id}
+                )
                 return result.rowcount == 1
 
-    async def record_outbox_publish_failure(self, event_id: UUID, error_message: str) -> None:
+    async def record_outbox_publish_failure(
+        self, event_id: UUID, error_message: str
+    ) -> None:
         """Увеличивает attempt_count и сохраняет текст ошибки. Событие остаётся неопубликованным."""
         with _translated_storage_errors():
             async with self._engine.begin() as connection:
-                state = await connection.scalar(LOCK_CONTEST_OF_EVENT_SQL, {"event_id": event_id})
+                state = await connection.scalar(
+                    LOCK_CONTEST_OF_EVENT_SQL, {"event_id": event_id}
+                )
                 if state != ACTIVE:
                     return
                 await connection.execute(
@@ -575,7 +615,9 @@ class SubmissionRepository:
                     lease_until=row.lease_until,
                 )
 
-    async def extend_lease(self, submission_id: UUID, fencing_token: int, lease_seconds: int) -> bool:
+    async def extend_lease(
+        self, submission_id: UUID, fencing_token: int, lease_seconds: int
+    ) -> bool:
         """Heartbeat. False — аренда потеряна (токен устарел, аренда истекла или контест переносится)."""
         with _translated_storage_errors():
             async with self._engine.begin() as connection:
@@ -599,7 +641,7 @@ class SubmissionRepository:
         Один условный UPDATE (fencing_token + PROCESSING + lease_until > now()) и событие
         submission.verdict.v1 в Outbox в той же транзакции. Если строка не обновлена — ничего не пишется.
         """
-        from storage.outbox.events import build_submission_verdict_event  # noqa: PLC0415 - избегаем цикла импортов
+        from storage.outbox.events import build_submission_verdict_event
 
         with _translated_storage_errors():
             async with self._engine.begin() as connection:
@@ -636,24 +678,38 @@ class SubmissionRepository:
                 return WriteResultOutcome.SUCCESS
 
     async def mark_retrying(
-        self, submission_id: UUID, fencing_token: int, reason: str, next_attempt_at: datetime
+        self,
+        submission_id: UUID,
+        fencing_token: int,
+        reason: str,
+        next_attempt_at: datetime,
     ) -> bool:
         """PROCESSING -> RETRYING с задержкой до next_attempt_at. False — worker потерял владение (stale_token)."""
         return await self._conditional_transition(
             MARK_RETRYING_SQL,
             submission_id,
-            {"fencing_token": fencing_token, "reason": reason, "next_attempt_at": next_attempt_at},
+            {
+                "fencing_token": fencing_token,
+                "reason": reason,
+                "next_attempt_at": next_attempt_at,
+            },
         )
 
-    async def mark_system_error(self, submission_id: UUID, fencing_token: int, reason: str) -> bool:
+    async def mark_system_error(
+        self, submission_id: UUID, fencing_token: int, reason: str
+    ) -> bool:
         """PROCESSING -> SYSTEM_ERROR без вердикта и без события вердикта. False — stale_token."""
         return await self._conditional_transition(
-            MARK_SYSTEM_ERROR_SQL, submission_id, {"fencing_token": fencing_token, "reason": reason}
+            MARK_SYSTEM_ERROR_SQL,
+            submission_id,
+            {"fencing_token": fencing_token, "reason": reason},
         )
 
     # ------------------------------------------------------------------ Watchdog (№2)
 
-    async def recover_expired(self, limit: int, max_attempts: int) -> list[RecoveredSubmission]:
+    async def recover_expired(
+        self, limit: int, max_attempts: int
+    ) -> list[RecoveredSubmission]:
         """PROCESSING с истёкшей арендой -> RETRYING (с задержкой) или SYSTEM_ERROR, если попытки исчерпаны.
 
         Контесты в MIGRATING пропускаются. fencing_token не меняется: старый worker получит stale_token,
@@ -662,14 +718,20 @@ class SubmissionRepository:
         recovered: list[RecoveredSubmission] = []
         with _translated_storage_errors():
             async with self._engine.begin() as connection:
-                rows = (await connection.execute(SELECT_EXPIRED_SQL, {"limit": limit})).all()
+                rows = (
+                    await connection.execute(SELECT_EXPIRED_SQL, {"limit": limit})
+                ).all()
                 for row in rows:
                     submission_id = _as_uuid(row.submission_id)
-                    if await _contest_state(connection, _as_uuid(row.contest_id)) != ACTIVE:
+                    if (
+                        await _contest_state(connection, _as_uuid(row.contest_id))
+                        != ACTIVE
+                    ):
                         continue
                     if row.attempt_count >= max_attempts:
                         updated = await connection.execute(
-                            RECOVER_TO_SYSTEM_ERROR_SQL, {"submission_id": submission_id}
+                            RECOVER_TO_SYSTEM_ERROR_SQL,
+                            {"submission_id": submission_id},
                         )
                         status = SubmissionStatus.SYSTEM_ERROR
                     else:
@@ -678,28 +740,43 @@ class SubmissionRepository:
                             {
                                 "submission_id": submission_id,
                                 "next_attempt_at": datetime.now(UTC)
-                                + timedelta(seconds=self._backoff_delay_seconds(row.attempt_count)),
+                                + timedelta(
+                                    seconds=self._backoff_delay_seconds(
+                                        row.attempt_count
+                                    )
+                                ),
                             },
                         )
                         status = SubmissionStatus.RETRYING
                     if updated.rowcount == 1:
-                        recovered.append(RecoveredSubmission(submission_id=submission_id, status=status))
+                        recovered.append(
+                            RecoveredSubmission(
+                                submission_id=submission_id, status=status
+                            )
+                        )
         return recovered
 
     async def enqueue_due_retries(self, limit: int) -> int:
         """RETRYING с наступившим next_attempt_at -> QUEUED + событие submission.queued.v1 (одна транзакция)."""
-        from storage.outbox.events import build_submission_queued_event  # noqa: PLC0415 - избегаем цикла импортов
+        from storage.outbox.events import build_submission_queued_event
 
         requeued = 0
         with _translated_storage_errors():
             async with self._engine.begin() as connection:
-                rows = (await connection.execute(SELECT_DUE_RETRIES_SQL, {"limit": limit})).all()
+                rows = (
+                    await connection.execute(SELECT_DUE_RETRIES_SQL, {"limit": limit})
+                ).all()
                 for row in rows:
                     submission_id = _as_uuid(row.submission_id)
-                    if await _contest_state(connection, _as_uuid(row.contest_id)) != ACTIVE:
+                    if (
+                        await _contest_state(connection, _as_uuid(row.contest_id))
+                        != ACTIVE
+                    ):
                         continue
                     sequence = (
-                        await connection.execute(REQUEUE_SQL, {"submission_id": submission_id})
+                        await connection.execute(
+                            REQUEUE_SQL, {"submission_id": submission_id}
+                        )
                     ).scalar_one_or_none()
                     if sequence is None:
                         continue
@@ -719,7 +796,11 @@ class SubmissionRepository:
         """Код, язык, лимиты и ссылка на тесты задачи; None, если посылки нет."""
         with _translated_storage_errors():
             async with self._engine.connect() as connection:
-                row = (await connection.execute(LOAD_FOR_JUDGING_SQL, {"submission_id": submission_id})).first()
+                row = (
+                    await connection.execute(
+                        LOAD_FOR_JUDGING_SQL, {"submission_id": submission_id}
+                    )
+                ).first()
         if row is None:
             return None
         return JudgingData(
@@ -737,7 +818,8 @@ class SubmissionRepository:
     ) -> Any:
         return (
             await connection.execute(
-                SELECT_IDEMPOTENCY_KEY_SQL, {"team_id": team_id, "idempotency_key": idempotency_key}
+                SELECT_IDEMPOTENCY_KEY_SQL,
+                {"team_id": team_id, "idempotency_key": idempotency_key},
             )
         ).first()
 
@@ -745,22 +827,34 @@ class SubmissionRepository:
         self, connection: AsyncConnection, key_row: Any, payload_hash: str
     ) -> CreateSubmissionResult:
         if key_row.payload_hash != payload_hash:
-            raise IdempotencyKeyReusedError("Idempotency-Key уже использован с другим телом запроса")
-        existing = await connection.execute(SELECT_SUBMISSION_SQL, {"submission_id": key_row.submission_id})
-        return CreateSubmissionResult(submission=_to_submission_record(existing.one()), is_new=False)
+            raise IdempotencyKeyReusedError(
+                "Idempotency-Key уже использован с другим телом запроса"
+            )
+        existing = await connection.execute(
+            SELECT_SUBMISSION_SQL, {"submission_id": key_row.submission_id}
+        )
+        return CreateSubmissionResult(
+            submission=_to_submission_record(existing.one()), is_new=False
+        )
 
-    async def _contest_is_active(self, connection: AsyncConnection, submission_id: UUID) -> bool:
+    async def _contest_is_active(
+        self, connection: AsyncConnection, submission_id: UUID
+    ) -> bool:
         contest_id = await _contest_id_of(connection, submission_id)
         if contest_id is None:
             return False
         return await _contest_state(connection, contest_id) == ACTIVE
 
-    async def _conditional_transition(self, statement: Any, submission_id: UUID, parameters: dict[str, Any]) -> bool:
+    async def _conditional_transition(
+        self, statement: Any, submission_id: UUID, parameters: dict[str, Any]
+    ) -> bool:
         with _translated_storage_errors():
             async with self._engine.begin() as connection:
                 if not await self._contest_is_active(connection, submission_id):
                     return False
-                result = await connection.execute(statement, {"submission_id": submission_id, **parameters})
+                result = await connection.execute(
+                    statement, {"submission_id": submission_id, **parameters}
+                )
                 return result.rowcount == 1
 
     def _backoff_delay_seconds(self, attempt_count: int) -> float:

@@ -1,4 +1,3 @@
-
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -37,17 +36,17 @@ class InMemorySubmissionRepository:
         idempotency_key: UUID,
         payload_hash: str,
     ) -> dict:
-        
+
         existing = self.keys.get((submission.team_id, idempotency_key))
         if existing is not None:
             if existing["payload_hash"] == payload_hash:
                 return {"submission": self.submissions[existing["submission_id"]]}
             raise IdempotencyKeyReusedError()
-     
+
         starts_at, ends_at = self.contest_schedule
         if not starts_at <= submission.created_at < ends_at:
             raise ContestNotOpenError()
-        
+
         self.keys[(submission.team_id, idempotency_key)] = {
             "payload_hash": payload_hash,
             "submission_id": submission.submission_id,
@@ -123,7 +122,7 @@ async def test_same_key_different_payload_conflicts():
 
 @pytest.mark.asyncio
 async def test_replay_after_contest_end_returns_original_submission():
- 
+
     repository = InMemorySubmissionRepository()
     key = uuid4()
     payload_hash = _payload_hash()

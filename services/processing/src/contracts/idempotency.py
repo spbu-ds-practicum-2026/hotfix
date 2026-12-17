@@ -2,7 +2,9 @@ from dataclasses import dataclass
 from enum import Enum
 from uuid import UUID
 
-from storage.idempotency import compute_payload_hash as compute_payload_hash
+from storage.idempotency import compute_payload_hash
+
+__all__ = ["compute_payload_hash"]
 
 
 class IdempotencyDecision(str, Enum):

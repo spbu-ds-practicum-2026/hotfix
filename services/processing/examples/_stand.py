@@ -29,7 +29,7 @@ def _pick(item: dict, *names: str):
 
 
 def _parse(value: str) -> datetime:
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return datetime.fromisoformat(value)
 
 
 def find_open_target() -> tuple[str, str, str]:
@@ -52,7 +52,9 @@ def find_open_target() -> tuple[str, str, str]:
                 _pick(teams[0], "teamId", "team_id"),
                 _pick(problems[0], "problemId", "problem_id"),
             )
-    raise SystemExit("нет открытого контеста с командами и задачами (запущен ли migrate/seed?)")
+    raise SystemExit(
+        "нет открытого контеста с командами и задачами (запущен ли migrate/seed?)"
+    )
 
 
 def create_submission(marker: str = "@judge: accepted") -> uuid.UUID:
@@ -70,13 +72,18 @@ def create_submission(marker: str = "@judge: accepted") -> uuid.UUID:
         API_BASE_URL + "/api/v1/submissions",
         data=body,
         method="POST",
-        headers={"Content-Type": "application/json", "Idempotency-Key": str(uuid.uuid4())},
+        headers={
+            "Content-Type": "application/json",
+            "Idempotency-Key": str(uuid.uuid4()),
+        },
     )
     with urllib.request.urlopen(request, timeout=10) as response:
         return uuid.UUID(json.load(response)["submissionId"])
 
 
-def wait_for_status(submission_id: uuid.UUID, wanted: set[str], timeout: float = 60.0) -> dict:
+def wait_for_status(
+    submission_id: uuid.UUID, wanted: set[str], timeout: float = 60.0
+) -> dict:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         state = _get(f"/api/v1/submissions/{submission_id}")

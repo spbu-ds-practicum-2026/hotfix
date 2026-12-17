@@ -28,6 +28,7 @@ try:
         StorageUnavailableError,
     )
 except ImportError:
+
     class StorageUnavailableError(Exception):
         pass
 
@@ -176,7 +177,9 @@ class InMemoryDomainRepository(DomainRepository):
         standings: list[Standings] | None = None,
         submissions: list[SubmissionAttempt] | None = None,
     ) -> None:
-        self._contests: dict[UUID, Contest] = {c.contest_id: c for c in (contests or [])}
+        self._contests: dict[UUID, Contest] = {
+            c.contest_id: c for c in (contests or [])
+        }
         self._teams: dict[UUID, list[Team]] = {}
         for t in teams or []:
             self._teams.setdefault(t.contest_id, []).append(t)
@@ -186,7 +189,9 @@ class InMemoryDomainRepository(DomainRepository):
         self._submissions: dict[UUID, list[SubmissionAttempt]] = {}
         for sub in submissions or []:
             self._submissions.setdefault(sub.contest_id, []).append(sub)
-        self._standings: dict[UUID, Standings] = {s.contest_id: s for s in (standings or [])}
+        self._standings: dict[UUID, Standings] = {
+            s.contest_id: s for s in (standings or [])
+        }
         self._locks_guard = threading.Lock()
         self._contest_locks: dict[UUID, threading.RLock] = {}
 
@@ -283,7 +288,7 @@ def _parse_standings_row(row: Any) -> Standings:
                     attempts=p["attempts"],
                     accepted=p["accepted"],
                     accepted_at=(
-                        datetime.fromisoformat(p["acceptedAt"].replace("Z", "+00:00"))
+                        datetime.fromisoformat(p["acceptedAt"])
                         if p.get("acceptedAt")
                         else None
                     ),
@@ -332,8 +337,12 @@ class _SqlStandingsTransaction(ContestStandingsTransaction):
     def list_teams(self) -> list[Team]:
         from sqlalchemy import text
 
-        sql = text("SELECT team_id, contest_id, name FROM teams WHERE contest_id = :cid ORDER BY name")
-        rows = self._conn.execute(sql, {"cid": self._contest.contest_id}).mappings().all()
+        sql = text(
+            "SELECT team_id, contest_id, name FROM teams WHERE contest_id = :cid ORDER BY name"
+        )
+        rows = (
+            self._conn.execute(sql, {"cid": self._contest.contest_id}).mappings().all()
+        )
         return [
             Team(team_id=r["team_id"], contest_id=r["contest_id"], name=r["name"])
             for r in rows
@@ -346,7 +355,9 @@ class _SqlStandingsTransaction(ContestStandingsTransaction):
             "SELECT problem_id, contest_id, code, title, time_limit_ms, memory_limit_kb, test_config_reference "
             "FROM problems WHERE contest_id = :cid ORDER BY code"
         )
-        rows = self._conn.execute(sql, {"cid": self._contest.contest_id}).mappings().all()
+        rows = (
+            self._conn.execute(sql, {"cid": self._contest.contest_id}).mappings().all()
+        )
         return [
             Problem(
                 problem_id=r["problem_id"],
@@ -369,7 +380,9 @@ class _SqlStandingsTransaction(ContestStandingsTransaction):
             "WHERE contest_id = :cid AND status = 'COMPLETED' AND verdict IS NOT NULL "
             "ORDER BY submitted_at, submission_id"
         )
-        rows = self._conn.execute(sql, {"cid": self._contest.contest_id}).mappings().all()
+        rows = (
+            self._conn.execute(sql, {"cid": self._contest.contest_id}).mappings().all()
+        )
         return [
             SubmissionAttempt(
                 submission_id=r["submission_id"],
@@ -489,7 +502,9 @@ class SqlDomainRepository(DomainRepository):
     def list_teams(self, contest_id: UUID) -> list[Team]:
         from sqlalchemy import text
 
-        sql = text("SELECT team_id, contest_id, name FROM teams WHERE contest_id = :cid ORDER BY name")
+        sql = text(
+            "SELECT team_id, contest_id, name FROM teams WHERE contest_id = :cid ORDER BY name"
+        )
         with _translate_sql_errors(), self.engine.connect() as conn:
             rows = conn.execute(sql, {"cid": contest_id}).mappings().all()
             return [
@@ -587,8 +602,12 @@ class SqlDomainRepository(DomainRepository):
         )
         with _translate_sql_errors(), self.engine.begin() as conn:
             conn.execute(ensure_standings_sql, {"cid": contest_id})
-            locked_standings = conn.execute(lock_standings_sql, {"cid": contest_id}).mappings().first()
-            contest_row = conn.execute(select_contest_sql, {"cid": contest_id}).mappings().first()
+            locked_standings = (
+                conn.execute(lock_standings_sql, {"cid": contest_id}).mappings().first()
+            )
+            contest_row = (
+                conn.execute(select_contest_sql, {"cid": contest_id}).mappings().first()
+            )
             if contest_row is None:
                 raise DomainContestNotFoundError(contest_id)
             if contest_row["migration_state"] == "MIGRATING":
@@ -673,7 +692,9 @@ class ShardedDomainRepository(DomainRepository):
             try:
                 contests = repo.list_contests()
             except StorageUnavailableError as exc:
-                logger.warning("Shard %s unavailable during list_contests: %s", shard_id, exc)
+                logger.warning(
+                    "Shard %s unavailable during list_contests: %s", shard_id, exc
+                )
                 last_error = exc
                 continue
             available_shards += 1
@@ -682,7 +703,10 @@ class ShardedDomainRepository(DomainRepository):
                     contest.migration_state == "ACTIVE",
                     self._shard_selector(contest.contest_id) == shard_id,
                 )
-                if contest.contest_id not in seen or priority > preferred[contest.contest_id]:
+                if (
+                    contest.contest_id not in seen
+                    or priority > preferred[contest.contest_id]
+                ):
                     seen[contest.contest_id] = contest
                     preferred[contest.contest_id] = priority
         if available_shards == 0 and last_error is not None:

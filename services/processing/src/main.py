@@ -27,7 +27,6 @@ from worker.runtime import sleep_until_stopped
 from worker.shared_store import ShardedWorkerStore
 from worker.watchdog import Watchdog
 
-
 logger = logging.getLogger("processing")
 STORAGE_ERRORS = (StorageUnavailableError,)
 
@@ -127,7 +126,10 @@ async def main() -> None:
         for shard_id, shard in shard_router.settings.shards.items()
     }
     domain_repository = ShardedDomainRepository(
-        {shard_id: SqlDomainRepository(engine) for shard_id, engine in sync_engines.items()},
+        {
+            shard_id: SqlDomainRepository(engine)
+            for shard_id, engine in sync_engines.items()
+        },
         shard_selector=shard_router.shard_for_contest,
     )
     stop_event = asyncio.Event()

@@ -39,7 +39,9 @@ class OutboxPublisher:
         published = 0
         for source in self._sources:
             try:
-                events = await source.get_pending_outbox_events(self._settings.outbox_batch_size)
+                events = await source.get_pending_outbox_events(
+                    self._settings.outbox_batch_size
+                )
             except self._unavailable_errors as error:
                 logger.warning("outbox shard unavailable: %s", error)
                 continue
@@ -53,7 +55,9 @@ class OutboxPublisher:
                         self._settings.publisher_confirm_timeout_seconds,
                     )
                 except BrokerUnavailableError as error:
-                    await source.record_outbox_publish_failure(event.event_id, str(error))
+                    await source.record_outbox_publish_failure(
+                        event.event_id, str(error)
+                    )
                     logger.warning(
                         "broker unavailable eventId=%s submissionId=%s routingKey=%s: %s",
                         event.event_id,
@@ -91,4 +95,6 @@ class OutboxPublisher:
             except self._unavailable_errors as error:
                 logger.warning("outbox storage unavailable: %s", error)
             if published == 0:
-                await sleep_until_stopped(stop_event, self._settings.outbox_idle_seconds)
+                await sleep_until_stopped(
+                    stop_event, self._settings.outbox_idle_seconds
+                )

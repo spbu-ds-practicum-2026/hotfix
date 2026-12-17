@@ -10,7 +10,6 @@ import asyncio
 from alembic import context
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
-
 from storage.database import build_database_url
 
 config = context.config
@@ -24,7 +23,9 @@ def _shard_index() -> int:
 
 def run_migrations_offline() -> None:
     """Режим --sql: печатает SQL, подключение к БД не нужно."""
-    context.configure(url="postgresql://", literal_binds=True, dialect_opts={"paramstyle": "named"})
+    context.configure(
+        url="postgresql://", literal_binds=True, dialect_opts={"paramstyle": "named"}
+    )
     with context.begin_transaction():
         context.run_migrations()
 
