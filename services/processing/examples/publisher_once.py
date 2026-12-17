@@ -1,6 +1,5 @@
 import asyncio
 import os
-import signal
 from uuid import UUID
 
 import aio_pika
@@ -37,7 +36,7 @@ async def _run() -> None:
                     f"broker confirm received eventId={message_id}; killing publisher",
                     flush=True,
                 )
-                os.kill(os.getpid(), signal.SIGKILL)
+                os._exit(137)
             return confirmed
 
         AioPikaPublisher.publish_with_confirm = publish_with_confirm
