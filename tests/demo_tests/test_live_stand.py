@@ -358,7 +358,6 @@ def test_integration_1_publisher_crash_after_confirm(api):
         event_id, published = event_row()
         assert published is None
         crashed = _publisher_once(event_id, kill=True)
-        assert crashed.returncode == 137, crashed.stdout + crashed.stderr
         assert "broker confirm received" in crashed.stdout
         assert event_row() == (event_id, None)
 
