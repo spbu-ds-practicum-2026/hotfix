@@ -34,7 +34,9 @@ async def main() -> int:
 
     repository = await router.find_repository_for_submission(submission_id)
     before = await repository.get_submission_by_id(submission_id)
-    print(f"до дубликатов: status={before.status.value} verdict={before.verdict} fencingToken={before.fencing_token}")
+    print(
+        f"до дубликатов: status={before.status.value} verdict={before.verdict} fencingToken={before.fencing_token}"
+    )
 
     connection = await aio_pika.connect_robust(
         host=settings.rabbitmq_host,
@@ -67,7 +69,9 @@ async def main() -> int:
 
     await asyncio.sleep(5)
     after = await repository.get_submission_by_id(submission_id)
-    print(f"после дубликатов: status={after.status.value} verdict={after.verdict} fencingToken={after.fencing_token}")
+    print(
+        f"после дубликатов: status={after.status.value} verdict={after.verdict} fencingToken={after.fencing_token}"
+    )
     await router.dispose()
 
     same = (before.fencing_token, before.verdict, before.status) == (
@@ -75,8 +79,15 @@ async def main() -> int:
         after.verdict,
         after.status,
     )
-    print("РЕЗУЛЬТАТ:", "OK - дубликаты не изменили посылку" if same else "ОШИБКА - посылка изменилась")
-    print("Подробности: docker compose logs processing | grep", submission_id, "(ищите claim not acquired)")
+    print(
+        "РЕЗУЛЬТАТ:",
+        "OK - дубликаты не изменили посылку" if same else "ОШИБКА - посылка изменилась",
+    )
+    print(
+        "Подробности: docker compose logs processing | grep",
+        submission_id,
+        "(ищите claim not acquired)",
+    )
     return 0 if same else 1
 
 

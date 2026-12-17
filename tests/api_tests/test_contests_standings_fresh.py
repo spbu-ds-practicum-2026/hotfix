@@ -6,7 +6,14 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from api import contests
-from domain.models import Contest, Problem, SubmissionAttempt, SubmissionStatus, Team, Verdict
+from domain.models import (
+    Contest,
+    Problem,
+    SubmissionAttempt,
+    SubmissionStatus,
+    Team,
+    Verdict,
+)
 from domain.repository import InMemoryDomainRepository
 from domain.standings_service import recalculate_contest
 
@@ -20,10 +27,14 @@ class FreshStandingsTest(unittest.TestCase):
         self.beta = Team(uuid4(), self.contest.contest_id, "Beta")
         self.problem = Problem(uuid4(), self.contest.contest_id, "A", "A+B")
         self.repo = InMemoryDomainRepository(
-            contests=[self.contest], teams=[self.alpha, self.beta], problems=[self.problem]
+            contests=[self.contest],
+            teams=[self.alpha, self.beta],
+            problems=[self.problem],
         )
 
-    def _attempt(self, team, minutes, status, verdict, submission_id=None) -> SubmissionAttempt:
+    def _attempt(
+        self, team, minutes, status, verdict, submission_id=None
+    ) -> SubmissionAttempt:
         attempt = SubmissionAttempt(
             submission_id or uuid4(),
             self.contest.contest_id,
@@ -40,7 +51,10 @@ class FreshStandingsTest(unittest.TestCase):
 
     def _rows(self):
         table = contests.get_contest_standings(self.contest.contest_id, self.repo)
-        return {row["teamName"] if "teamName" in row else row["team_name"]: row for row in table["rows"]}, table
+        return {
+            row["teamName"] if "teamName" in row else row["team_name"]: row
+            for row in table["rows"]
+        }, table
 
     def test_verdict_that_arrives_after_first_view_is_counted(self) -> None:
         submission_id = uuid4()
@@ -48,10 +62,14 @@ class FreshStandingsTest(unittest.TestCase):
         first, _ = self._rows()
         self.assertEqual(first["Alpha"]["solved"], 0)
 
-        self._attempt(self.alpha, 12, SubmissionStatus.COMPLETED, Verdict.ACCEPTED, submission_id)
+        self._attempt(
+            self.alpha, 12, SubmissionStatus.COMPLETED, Verdict.ACCEPTED, submission_id
+        )
 
         second, _ = self._rows()
-        self.assertEqual((second["Alpha"]["solved"], second["Alpha"]["penalty"]), (1, 12))
+        self.assertEqual(
+            (second["Alpha"]["solved"], second["Alpha"]["penalty"]), (1, 12)
+        )
 
     def test_saved_table_does_not_hide_new_verdicts_after_restart(self) -> None:
         self._attempt(self.alpha, 12, SubmissionStatus.COMPLETED, Verdict.ACCEPTED)
@@ -83,19 +101,35 @@ class FreshStandingsTest(unittest.TestCase):
 
         again = contests.freeze_contest_standings(self.contest.contest_id, self.repo)
 
-        solved = {row.get("teamName", row.get("team_name")): row["solved"] for row in again["rows"]}
+        solved = {
+            row.get("teamName", row.get("team_name")): row["solved"]
+            for row in again["rows"]
+        }
         self.assertEqual(solved["Beta"], 0)
 
-    def test_finished_contest_is_preliminary_until_standings_apply_verdict(self) -> None:
-        self.repo.add_contest(replace(self.contest, ends_at=datetime.now(UTC) - timedelta(minutes=1)))
+    def test_finished_contest_is_preliminary_until_standings_apply_verdict(
+        self,
+    ) -> None:
+        self.repo.add_contest(
+            replace(self.contest, ends_at=datetime.now(UTC) - timedelta(minutes=1))
+        )
         self.assertEqual(self._rows()[1]["resultState"], "final")
-        self.repo.add_submission(SubmissionAttempt(
-            uuid4(), self.contest.contest_id, self.alpha.team_id, self.problem.problem_id,
-            SubmissionStatus.COMPLETED, Verdict.ACCEPTED, START + timedelta(minutes=12),
-        ))
+        self.repo.add_submission(
+            SubmissionAttempt(
+                uuid4(),
+                self.contest.contest_id,
+                self.alpha.team_id,
+                self.problem.problem_id,
+                SubmissionStatus.COMPLETED,
+                Verdict.ACCEPTED,
+                START + timedelta(minutes=12),
+            )
+        )
 
         rows, table = self._rows()
-        self.assertEqual((table["resultState"], rows["Alpha"]["solved"]), ("preliminary", 0))
+        self.assertEqual(
+            (table["resultState"], rows["Alpha"]["solved"]), ("preliminary", 0)
+        )
         recalculate_contest(self.contest.contest_id, self.repo)
         rows, table = self._rows()
         self.assertEqual((table["resultState"], rows["Alpha"]["solved"]), ("final", 1))

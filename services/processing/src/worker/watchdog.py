@@ -2,6 +2,7 @@ import asyncio
 import logging
 
 from config import ProcessingSettings
+
 from worker.ports import WorkerStore
 from worker.runtime import sleep_until_stopped
 
@@ -23,7 +24,9 @@ class Watchdog:
         recovered = await self._store.recover_expired(
             self._settings.outbox_batch_size, self._settings.max_retry_attempts
         )
-        requeued = await self._store.enqueue_due_retries(self._settings.outbox_batch_size)
+        requeued = await self._store.enqueue_due_retries(
+            self._settings.outbox_batch_size
+        )
         for affected in recovered:
             logger.info(
                 "watchdog recovered submissionId=%s status=%s",
@@ -40,4 +43,6 @@ class Watchdog:
                 await self.run_once()
             except self._unavailable_errors as error:
                 logger.warning("watchdog storage unavailable: %s", error)
-            await sleep_until_stopped(stop_event, self._settings.watchdog_interval_seconds)
+            await sleep_until_stopped(
+                stop_event, self._settings.watchdog_interval_seconds
+            )

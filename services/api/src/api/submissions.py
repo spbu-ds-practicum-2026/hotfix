@@ -29,8 +29,8 @@ from storage.repositories import (
     IdempotencyKeyReusedError,
     NewSubmission,
     ProblemNotFoundError,
-    SubmissionRecord,
     StorageUnavailableError,
+    SubmissionRecord,
     TeamNotFoundError,
 )
 from storage.shard_router.router import ShardRouter
@@ -49,7 +49,9 @@ def _parse_idempotency_key(raw_key: str | None) -> UUID:
     try:
         return UUID(raw_key)
     except ValueError:
-        raise validation_error("Idempotency-Key must be a UUID", "Idempotency-Key") from None
+        raise validation_error(
+            "Idempotency-Key must be a UUID", "Idempotency-Key"
+        ) from None
 
 
 def _to_create_response(record: SubmissionRecord) -> SubmissionCreateResponse:

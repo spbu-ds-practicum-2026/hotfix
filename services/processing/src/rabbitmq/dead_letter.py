@@ -1,6 +1,7 @@
 import aio_pika
-from rabbitmq.names import DEAD_LETTER_QUEUE
 from worker.ports import BrokerUnavailableError, DeadLetter
+
+from rabbitmq.names import DEAD_LETTER_QUEUE
 
 
 class AioPikaDeadLetterSink:

@@ -28,12 +28,28 @@ class TestStandingsRegressionAndRecovery(unittest.TestCase):
             starts_at=STARTS_AT,
             ends_at=ENDS_AT,
         )
-        self.alpha = Team(UUID("aaaa1111-1111-1111-1111-111111111111"), self.contest_id, "Alpha")
-        self.beta = Team(UUID("bbbb2222-2222-2222-2222-222222222222"), self.contest_id, "Beta")
-        self.prob_a = Problem(UUID("aaaa0000-0000-0000-0000-000000000000"), self.contest_id, "A", "Problem A")
-        self.prob_b = Problem(UUID("bbbb0000-0000-0000-0000-000000000000"), self.contest_id, "B", "Problem B")
+        self.alpha = Team(
+            UUID("aaaa1111-1111-1111-1111-111111111111"), self.contest_id, "Alpha"
+        )
+        self.beta = Team(
+            UUID("bbbb2222-2222-2222-2222-222222222222"), self.contest_id, "Beta"
+        )
+        self.prob_a = Problem(
+            UUID("aaaa0000-0000-0000-0000-000000000000"),
+            self.contest_id,
+            "A",
+            "Problem A",
+        )
+        self.prob_b = Problem(
+            UUID("bbbb0000-0000-0000-0000-000000000000"),
+            self.contest_id,
+            "B",
+            "Problem B",
+        )
 
-    def _make_repo(self, submissions: list[SubmissionAttempt] | None = None) -> InMemoryDomainRepository:
+    def _make_repo(
+        self, submissions: list[SubmissionAttempt] | None = None
+    ) -> InMemoryDomainRepository:
         return InMemoryDomainRepository(
             contests=[self.contest],
             teams=[self.alpha, self.beta],

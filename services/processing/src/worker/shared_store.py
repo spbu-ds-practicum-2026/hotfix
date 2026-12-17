@@ -6,6 +6,7 @@ from contracts.statuses import SubmissionStatus, Verdict
 from storage import enums as storage_enums
 from storage.repositories import StorageUnavailableError, SubmissionRepository
 from storage.shard_router.router import ShardRouter
+
 from worker.ports import (
     AffectedSubmission,
     Claim,
@@ -19,7 +20,10 @@ logger = logging.getLogger("worker.store")
 
 class ShardedWorkerStore:
     def __init__(
-        self, shard_router: ShardRouter, *, claim_repository: SubmissionRepository | None = None
+        self,
+        shard_router: ShardRouter,
+        *,
+        claim_repository: SubmissionRepository | None = None,
     ) -> None:
         self._shard_router = shard_router
         self._claim_repository = claim_repository
@@ -35,7 +39,9 @@ class ShardedWorkerStore:
         repository = await self._repository_for(submission_id)
         if repository is None:
             raise SubmissionNotFoundError(str(submission_id))
-        claimed = await repository.claim_submission(submission_id, worker_id, lease_seconds)
+        claimed = await repository.claim_submission(
+            submission_id, worker_id, lease_seconds
+        )
         if claimed is None:
             return None
         return Claim(
@@ -53,7 +59,9 @@ class ShardedWorkerStore:
         repository = await self._repository_for(submission_id)
         if repository is None:
             return False
-        return await repository.extend_lease(submission_id, fencing_token, lease_seconds)
+        return await repository.extend_lease(
+            submission_id, fencing_token, lease_seconds
+        )
 
     async def write_result(
         self, submission_id: UUID, fencing_token: int, verdict: Verdict

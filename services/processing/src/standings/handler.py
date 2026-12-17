@@ -30,7 +30,7 @@ class VerdictEvent:
 def parse_verdict_event(body: str) -> VerdictEvent:
     data: Any = json.loads(body)
     if not isinstance(data, dict):
-        raise ValueError("message body must be a JSON object")
+        raise TypeError("message body must be a JSON object")
     if data.get("schemaVersion") != SUPPORTED_SCHEMA_VERSION:
         raise ValueError(f"unsupported schemaVersion: {data.get('schemaVersion')}")
     if data.get("status") != "COMPLETED":
@@ -72,7 +72,9 @@ class VerdictEventHandler:
         try:
             event = parse_verdict_event(delivery.body)
         except ValueError as error:
-            logger.warning("invalid verdict event eventId=%s: %s", delivery.message_id, error)
+            logger.warning(
+                "invalid verdict event eventId=%s: %s", delivery.message_id, error
+            )
             await self._dead_letters.send(
                 DeadLetter(
                     message_id=delivery.message_id,

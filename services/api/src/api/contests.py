@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from contextlib import contextmanager
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
 from contracts.errors import contest_not_found, temporarily_unavailable
@@ -24,6 +24,7 @@ from domain.standings_service import (
 try:
     from fastapi import APIRouter, Depends
 except ImportError:
+
     class APIRouter:
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             pass
@@ -36,6 +37,7 @@ except ImportError:
 
     def Depends(fn: Any) -> Any:
         return fn
+
 
 router = APIRouter(prefix="/api/v1")
 
@@ -61,7 +63,9 @@ def _handle_domain_errors() -> Generator[None, None, None]:
         raise temporarily_unavailable() from None
 
 
-def _standings_payload(contest: Contest, standings: Standings, repo: DomainRepository) -> dict[str, Any]:
+def _standings_payload(
+    contest: Contest, standings: Standings, repo: DomainRepository
+) -> dict[str, Any]:
     payload = standings.to_dict()
     if contest.state() == "finished":
         payload["resultState"] = (
@@ -71,7 +75,9 @@ def _standings_payload(contest: Contest, standings: Standings, repo: DomainRepos
 
 
 @router.get("/contests")
-def list_contests(repo: DomainRepository = Depends(get_domain_repository)) -> list[dict[str, Any]]:
+def list_contests(
+    repo: Annotated[DomainRepository, Depends(get_domain_repository)],
+) -> list[dict[str, Any]]:
     with _handle_domain_errors():
         contests = repo.list_contests()
         return [c.to_dict() for c in contests]
@@ -80,7 +86,7 @@ def list_contests(repo: DomainRepository = Depends(get_domain_repository)) -> li
 @router.get("/contests/{contest_id}")
 def get_contest_details(
     contest_id: UUID,
-    repo: DomainRepository = Depends(get_domain_repository),
+    repo: Annotated[DomainRepository, Depends(get_domain_repository)],
 ) -> dict[str, Any]:
     with _handle_domain_errors():
         contest = repo.get_contest(contest_id)
@@ -92,7 +98,7 @@ def get_contest_details(
 @router.get("/contests/{contest_id}/teams")
 def list_contest_teams(
     contest_id: UUID,
-    repo: DomainRepository = Depends(get_domain_repository),
+    repo: Annotated[DomainRepository, Depends(get_domain_repository)],
 ) -> list[dict[str, Any]]:
     with _handle_domain_errors():
         contest = repo.get_contest(contest_id)
@@ -105,7 +111,7 @@ def list_contest_teams(
 @router.get("/contests/{contest_id}/problems")
 def list_contest_problems(
     contest_id: UUID,
-    repo: DomainRepository = Depends(get_domain_repository),
+    repo: Annotated[DomainRepository, Depends(get_domain_repository)],
 ) -> list[dict[str, Any]]:
     with _handle_domain_errors():
         contest = repo.get_contest(contest_id)
@@ -118,7 +124,7 @@ def list_contest_problems(
 @router.get("/contests/{contest_id}/standings")
 def get_contest_standings(
     contest_id: UUID,
-    repo: DomainRepository = Depends(get_domain_repository),
+    repo: Annotated[DomainRepository, Depends(get_domain_repository)],
 ) -> dict[str, Any]:
     with _handle_domain_errors():
         contest = repo.get_contest(contest_id)
@@ -141,7 +147,7 @@ def get_contest_standings(
 @router.post("/contests/{contest_id}/freeze")
 def freeze_contest_standings(
     contest_id: UUID,
-    repo: DomainRepository = Depends(get_domain_repository),
+    repo: Annotated[DomainRepository, Depends(get_domain_repository)],
 ) -> dict[str, Any]:
     with _handle_domain_errors():
         frozen_standings = freeze_contest(contest_id, repo)
@@ -154,7 +160,7 @@ def freeze_contest_standings(
 @router.post("/contests/{contest_id}/unfreeze")
 def unfreeze_contest_standings(
     contest_id: UUID,
-    repo: DomainRepository = Depends(get_domain_repository),
+    repo: Annotated[DomainRepository, Depends(get_domain_repository)],
 ) -> dict[str, Any]:
     with _handle_domain_errors():
         unfrozen_standings = unfreeze_contest(contest_id, repo)

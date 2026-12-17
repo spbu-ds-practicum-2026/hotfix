@@ -39,12 +39,18 @@ async def main() -> int:
 
     claim_a = await store.claim_submission(submission_id, uuid4(), LEASE_SECONDS)
     if claim_a is None:
-        raise SystemExit("worker A не получил аренду. Остановите фоновый processing перед запуском.")
-    print(f"worker A захватил посылку: fencingToken={claim_a.fencing_token}, аренда {LEASE_SECONDS} с")
+        raise SystemExit(
+            "worker A не получил аренду. Остановите фоновый processing перед запуском."
+        )
+    print(
+        f"worker A захватил посылку: fencingToken={claim_a.fencing_token}, аренда {LEASE_SECONDS} с"
+    )
     print("worker A «завис»: аренда не продлевается...")
     await asyncio.sleep(LEASE_SECONDS + 1)
 
-    recovered = await store.recover_expired(settings.outbox_batch_size, settings.max_retry_attempts)
+    recovered = await store.recover_expired(
+        settings.outbox_batch_size, settings.max_retry_attempts
+    )
     print(f"Watchdog: восстановлено посылок = {len(recovered)}")
     claim_b = None
     deadline = time.monotonic() + 60
@@ -58,20 +64,31 @@ async def main() -> int:
         return 1
     print(f"worker B захватил посылку: fencingToken={claim_b.fencing_token}")
 
-    outcome_b = await (claim_b.store or store).write_result(submission_id, claim_b.fencing_token, Verdict.ACCEPTED)
+    outcome_b = await (claim_b.store or store).write_result(
+        submission_id, claim_b.fencing_token, Verdict.ACCEPTED
+    )
     print(f"worker B записал ACCEPTED: {outcome_b.value}")
-    outcome_a = await (claim_a.store or store).write_result(submission_id, claim_a.fencing_token, Verdict.WRONG_ANSWER)
-    print(f"worker A (токен {claim_a.fencing_token}) пытается записать WRONG_ANSWER: {outcome_a.value}")
+    outcome_a = await (claim_a.store or store).write_result(
+        submission_id, claim_a.fencing_token, Verdict.WRONG_ANSWER
+    )
+    print(
+        f"worker A (токен {claim_a.fencing_token}) пытается записать WRONG_ANSWER: {outcome_a.value}"
+    )
 
     repository = await router.find_repository_for_submission(submission_id)
     record = await repository.get_submission_by_id(submission_id)
-    print(f"итог в БД: status={record.status.value} verdict={record.verdict} fencingToken={record.fencing_token}")
+    print(
+        f"итог в БД: status={record.status.value} verdict={record.verdict} fencingToken={record.fencing_token}"
+    )
     shard_id = await router.find_shard_for_contest(record.contest_id)
     async with router.engine(shard_id).connect() as connection:
-        verdict_events = await connection.scalar(text(
-            "SELECT count(*) FROM outbox_events WHERE submission_id = :sid "
-            "AND routing_key = 'submission.verdict.v1'"
-        ), {"sid": submission_id})
+        verdict_events = await connection.scalar(
+            text(
+                "SELECT count(*) FROM outbox_events WHERE submission_id = :sid "
+                "AND routing_key = 'submission.verdict.v1'"
+            ),
+            {"sid": submission_id},
+        )
     print(f"событий submission.verdict.v1: {verdict_events}")
     await router.dispose()
 
@@ -83,7 +100,10 @@ async def main() -> int:
         and claim_b.fencing_token > claim_a.fencing_token
         and verdict_events == 1
     )
-    print("РЕЗУЛЬТАТ:", "OK - устаревший токен отброшен, результат один" if ok else "ОШИБКА")
+    print(
+        "РЕЗУЛЬТАТ:",
+        "OK - устаревший токен отброшен, результат один" if ok else "ОШИБКА",
+    )
     return 0 if ok else 1
 
 

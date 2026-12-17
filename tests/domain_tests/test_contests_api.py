@@ -34,7 +34,7 @@ from domain.standings_service import recalculate_contest
 
 
 def make_utc(dt_str: str) -> datetime:
-    return datetime.fromisoformat(dt_str.replace("Z", "+00:00"))
+    return datetime.fromisoformat(dt_str)
 
 
 class TestContestsApi(unittest.TestCase):
@@ -230,13 +230,17 @@ class TestContestsApi(unittest.TestCase):
 
         first_instance_view = get_contest_standings(self.contest_id, self.repo)
         reloaded_module = importlib.reload(contests_module)
-        second_instance_view = reloaded_module.get_contest_standings(self.contest_id, self.repo)
+        second_instance_view = reloaded_module.get_contest_standings(
+            self.contest_id, self.repo
+        )
 
         self.assertEqual(first_instance_view, second_instance_view)
         self.assertEqual(second_instance_view["rows"][0]["solved"], 1)
         self.assertEqual(second_instance_view["rows"][0]["penalty"], 12)
 
-    def test_freeze_blocks_public_updates_and_unfreeze_reveals_all_verdicts(self) -> None:
+    def test_freeze_blocks_public_updates_and_unfreeze_reveals_all_verdicts(
+        self,
+    ) -> None:
         unknown_id = UUID("00000000-0000-0000-0000-999999999999")
         with self.assertRaises(ApiError) as freeze_404:
             freeze_contest_standings(unknown_id, self.repo)
@@ -301,7 +305,9 @@ class TestContestsApi(unittest.TestCase):
             migration_state="MIGRATING",
         )
         self.repo.add_contest(migrating_contest)
-        self.repo.add_team(Team(UUID("dddd4444-4444-4444-4444-444444444444"), migrating_id, "Delta"))
+        self.repo.add_team(
+            Team(UUID("dddd4444-4444-4444-4444-444444444444"), migrating_id, "Delta")
+        )
 
         for action in (
             lambda: get_contest_standings(migrating_id, self.repo),
@@ -320,7 +326,9 @@ class TestContestsApi(unittest.TestCase):
         with self.assertRaises(ApiError) as unavailable_ctx:
             list_contests(UnavailableRepository())
         self.assertEqual(unavailable_ctx.exception.http_status, 503)
-        self.assertEqual(unavailable_ctx.exception.code, ErrorCode.TEMPORARILY_UNAVAILABLE)
+        self.assertEqual(
+            unavailable_ctx.exception.code, ErrorCode.TEMPORARILY_UNAVAILABLE
+        )
 
     def test_contest_state_and_404_for_unknown_contest(self) -> None:
         now = datetime.now(UTC)
@@ -364,7 +372,9 @@ class TestContestsApi(unittest.TestCase):
             self.assertEqual(ctx.exception.http_status, 404)
             self.assertEqual(ctx.exception.code, ErrorCode.CONTEST_NOT_FOUND)
 
-    def test_list_contests_survives_single_shard_outage_and_returns_503_if_all_down(self) -> None:
+    def test_list_contests_survives_single_shard_outage_and_returns_503_if_all_down(
+        self,
+    ) -> None:
         class DownShardRepository(InMemoryDomainRepository):
             def get_contest(self, contest_id: UUID) -> Contest | None:
                 raise StorageUnavailableError("shard 1 down")
@@ -391,7 +401,9 @@ class TestContestsApi(unittest.TestCase):
         with self.assertRaises(ApiError) as down_contest_ctx:
             get_contest_details(down_contest_id, partial_for_down_contest)
         self.assertEqual(down_contest_ctx.exception.http_status, 503)
-        self.assertEqual(down_contest_ctx.exception.code, ErrorCode.TEMPORARILY_UNAVAILABLE)
+        self.assertEqual(
+            down_contest_ctx.exception.code, ErrorCode.TEMPORARILY_UNAVAILABLE
+        )
 
         all_down_repo = ShardedDomainRepository(
             shards={0: DownShardRepository(), 1: DownShardRepository()},

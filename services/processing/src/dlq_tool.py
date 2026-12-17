@@ -35,7 +35,11 @@ def routing_key_for_body(body: str) -> str | None:
         data = json.loads(body)
     except ValueError:
         return None
-    if not isinstance(data, dict) or data.get("schemaVersion") != 1 or "submissionId" not in data:
+    if (
+        not isinstance(data, dict)
+        or data.get("schemaVersion") != 1
+        or "submissionId" not in data
+    ):
         return None
     if data.get("status") == "COMPLETED" and "verdict" in data:
         return VERDICT_ROUTING_KEY
@@ -79,7 +83,9 @@ async def run(args: argparse.Namespace) -> int:
         queue = await channel.declare_queue(DEAD_LETTER_QUEUE, durable=True)
         exchange = await channel.get_exchange(EXCHANGE_NAME)
         messages = await _fetch_all(queue, args.limit)
-        print(f"в {DEAD_LETTER_QUEUE}: {len(messages)} сообщений (показано не более {args.limit})")
+        print(
+            f"в {DEAD_LETTER_QUEUE}: {len(messages)} сообщений (показано не более {args.limit})"
+        )
         republished = 0
         for message in messages:
             body = message.body.decode("utf-8", errors="replace")
@@ -117,14 +123,22 @@ async def run(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="dlq_tool", description=__doc__.splitlines()[0])
-    parser.add_argument("--limit", type=int, default=100, help="сколько сообщений прочитать")
+    parser = argparse.ArgumentParser(
+        prog="dlq_tool", description=__doc__.splitlines()[0]
+    )
+    parser.add_argument(
+        "--limit", type=int, default=100, help="сколько сообщений прочитать"
+    )
     sub = parser.add_subparsers(dest="command", required=True)
     list_parser = sub.add_parser("list", help="показать сообщения DLQ")
-    list_parser.add_argument("-v", "--verbose", action="store_true", help="показать тело")
+    list_parser.add_argument(
+        "-v", "--verbose", action="store_true", help="показать тело"
+    )
     republish = sub.add_parser("republish", help="опубликовать события обратно")
     group = republish.add_mutually_exclusive_group(required=True)
-    group.add_argument("--message-id", help="messageId (он же eventId) одного сообщения")
+    group.add_argument(
+        "--message-id", help="messageId (он же eventId) одного сообщения"
+    )
     group.add_argument("--all", action="store_true", help="все сообщения")
     return parser
 

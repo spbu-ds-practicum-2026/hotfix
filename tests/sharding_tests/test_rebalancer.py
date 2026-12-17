@@ -1,5 +1,3 @@
-
-
 import random
 from uuid import UUID
 
@@ -18,8 +16,6 @@ def _contest_ids(count: int, seed: int = 2026) -> list[UUID]:
 
 
 class ShardSet:
-    
-
     def __init__(self, node_names: tuple[str, ...], contests: dict[UUID, dict]) -> None:
         self.ring = ring_module.ConsistentHashRing(node_names)
         self.shards: dict[str, dict[UUID, dict]] = {node: {} for node in node_names}
@@ -45,7 +41,6 @@ class ShardSet:
 
 
 class Rebalancer:
-    
     def __init__(self, shard_set: ShardSet, new_nodes: tuple[str, ...]) -> None:
         self.shard_set = shard_set
         self.new_nodes = new_nodes
@@ -88,7 +83,7 @@ class Rebalancer:
         return moved
 
     def resume(self) -> int:
-      
+
         moved = 0
         for contest_id in list(self.migrating):
             if contest_id not in self.copied:
@@ -118,7 +113,7 @@ def submission_guard(contest_id: UUID, rebalancer: Rebalancer) -> object:
 
 
 def read_guard(shard_set: ShardSet, contest_id: UUID) -> dict | None:
-  
+
     for shard in shard_set.shards.values():
         if contest_id in shard:
             return shard[contest_id]
@@ -132,12 +127,12 @@ def test_contests_are_distributed_across_both_shards():
     shards = ShardSet(TWO_NODES, contests)
 
     assert shards.contest_count() == 200
-   
+
     assert all(
         sum(1 for shard in shards.shards.values() if cid in shard) == 1
         for cid in contests
     )
-    
+
     assert all(len(shard) > 0 for shard in shards.shards.values())
 
 
@@ -157,12 +152,12 @@ def test_adding_shard_moves_only_contests_with_changed_owner():
     moved = rebalancer.run()
 
     assert moved == len(expected_moved)
-    assert 0 < moved < len(contest_ids)  
+    assert 0 < moved < len(contest_ids)
     assert rebalancer.copied == expected_moved
-  
+
     for cid in contest_ids - expected_moved:
         assert cid in shards.shards[old_ring.get_node(str(cid))]
-   
+
     for cid in contest_ids:
         owners = [node for node, shard in shards.shards.items() if cid in shard]
         assert len(owners) == 1
@@ -180,12 +175,10 @@ def test_rerun_moves_nothing_and_loses_nothing():
     rebalancer = Rebalancer(shards, THREE_NODES)
     rebalancer.run()
 
-  
     rebalancer_again = Rebalancer(shards, THREE_NODES)
     assert rebalancer_again.contests_to_move() == []
     assert rebalancer_again.run() == 0
 
-    
     assert shards.contest_count() == total_before
     assert shards.checksum() == checksum_before
     for cid in contests:
@@ -202,23 +195,22 @@ def test_interrupted_rebalance_resumes_without_loss_or_duplicates():
     moved_before_failure = rebalancer.run(interrupt_after_copy=True)
 
     assert moved_before_failure > 0
-    assert rebalancer.migrating 
+    assert rebalancer.migrating
     migrating_contest = next(iter(rebalancer.migrating))
     assert read_guard(shards, migrating_contest) is not None
     guard_error = submission_guard(migrating_contest, rebalancer)
     assert guard_error is not None
     assert guard_error.http_status == 503
     assert guard_error.code.value == "TEMPORARILY_UNAVAILABLE"
-  
+
     non_migrating = next(cid for cid in contest_ids if cid not in rebalancer.migrating)
     assert submission_guard(non_migrating, rebalancer) is None
 
-   
     resumed = rebalancer.resume()
 
-    assert resumed == 0  
+    assert resumed == 0
     assert not rebalancer.migrating
-   
+
     assert shards.contest_count() == 100
     for cid in contest_ids:
         owners = [node for node, shard in shards.shards.items() if cid in shard]

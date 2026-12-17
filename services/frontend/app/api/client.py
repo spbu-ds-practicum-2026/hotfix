@@ -19,7 +19,7 @@ from app.models.contracts import (
     Verdict,
 )
 
-if TYPE_CHECKING:  
+if TYPE_CHECKING:
     import httpx
 
 
@@ -101,7 +101,6 @@ MOCK_PROBLEMS: dict[str, list[Problem]] = {
 }
 
 MOCK_STANDINGS: dict[str, StandingsResponse] = {
-    
     OPEN_CONTEST_ID: StandingsResponse(
         contest_id=OPEN_CONTEST_ID,
         frozen=False,
@@ -129,7 +128,6 @@ MOCK_STANDINGS: dict[str, StandingsResponse] = {
             ),
         ],
     ),
-   
     FROZEN_CONTEST_ID: StandingsResponse(
         contest_id=FROZEN_CONTEST_ID,
         frozen=True,
@@ -150,13 +148,11 @@ MOCK_STANDINGS: dict[str, StandingsResponse] = {
             ),
         ],
     ),
-
     EMPTY_CONTEST_ID: StandingsResponse(
         contest_id=EMPTY_CONTEST_ID,
         frozen=False,
         rows=[],
     ),
-  
     TIEBREAK_CONTEST_ID: StandingsResponse(
         contest_id=TIEBREAK_CONTEST_ID,
         frozen=False,
@@ -198,10 +194,9 @@ class ApiClient:
         self.base_url = base_url.rstrip("/")
         self.use_mocks = use_mocks
         self._transport = transport
-       
+
         self.mock_submissions: dict[str, Submission] = {}
 
-    
     def _raise_for_error(self, response: httpx.Response) -> None:
         if response.is_success:
             return
@@ -219,7 +214,7 @@ class ApiClient:
     async def _request(
         self, method: str, path: str, **kwargs: object
     ) -> httpx.Response:
-        
+
         import httpx
 
         try:
@@ -238,7 +233,6 @@ class ApiClient:
         self._raise_for_error(response)
         return response
 
-    
     async def create_submission(
         self, payload: SubmissionCreate, idempotency_key: str | None = None
     ) -> Submission:
@@ -285,7 +279,6 @@ class ApiClient:
             created_at=data["createdAt"],
         )
 
-    
     async def get_submission(self, submission_id: str) -> Submission:
         if self.use_mocks:
             submission = self.mock_submissions.get(submission_id)
@@ -295,7 +288,7 @@ class ApiClient:
                     ApiErrorCode.SUBMISSION_NOT_FOUND,
                     "Submission not found",
                 )
-            
+
             if submission.status not in FINAL_STATUSES:
                 updated = submission.model_copy()
                 if updated.status is SubmissionStatus.QUEUED:
@@ -329,7 +322,6 @@ class ApiClient:
             sequence=data.get("sequence"),
         )
 
-    
     async def list_contests(self) -> list[Contest]:
         if self.use_mocks:
             return list(MOCK_CONTESTS.values())

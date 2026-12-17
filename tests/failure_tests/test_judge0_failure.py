@@ -1,4 +1,3 @@
-
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -39,8 +38,6 @@ def _settings(max_retry_attempts: int = 2):
 
 
 class FlakyStore:
-    
-
     def __init__(self) -> None:
         self.transitions: list[str] = []
 

@@ -63,8 +63,9 @@ class QueueConsumer:
             )
             decision = AckDecision.REQUEUE_WITH_DELAY
 
-        if decision is AckDecision.REQUEUE_WITH_DELAY and await self._delivery_limit_reached(
-            delivery, attempt
+        if (
+            decision is AckDecision.REQUEUE_WITH_DELAY
+            and await self._delivery_limit_reached(delivery, attempt)
         ):
             decision = AckDecision.ACK
         elif decision is AckDecision.REQUEUE_WITH_DELAY:

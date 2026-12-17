@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 import aio_pika
+
 from rabbitmq.names import (
     DEAD_LETTER_QUEUE,
     EXCHANGE_NAME,
@@ -27,4 +28,6 @@ async def declare_topology(channel: aio_pika.abc.AbstractChannel) -> Topology:
     verdict_queue = await channel.declare_queue(VERDICT_QUEUE, durable=True)
     await verdict_queue.bind(exchange, routing_key=VERDICT_ROUTING_KEY)
     await channel.declare_queue(DEAD_LETTER_QUEUE, durable=True)
-    return Topology(exchange=exchange, queued_queue=queued_queue, verdict_queue=verdict_queue)
+    return Topology(
+        exchange=exchange, queued_queue=queued_queue, verdict_queue=verdict_queue
+    )

@@ -1,4 +1,3 @@
-
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -78,7 +77,7 @@ def test_duplicate_event_id_is_not_counted_twice():
     assert len(service.attempts) == 1
     row = service.get_standings().rows[0]
     assert row.solved == 1
-    assert row.penalty == 10  
+    assert row.penalty == 10
 
 
 def test_duplicate_submission_with_new_event_id_is_not_counted_twice():
@@ -91,7 +90,7 @@ def test_duplicate_submission_with_new_event_id_is_not_counted_twice():
         )
         is True
     )
-   
+
     assert (
         service.apply_verdict_event(
             uuid4(), submission_id, TEAM_ID, PROBLEM_ID, "ACCEPTED", SUBMITTED_AT
@@ -107,13 +106,13 @@ def test_stale_sequence_does_not_decrease_last_sequence():
     service.apply_verdict_event(
         uuid4(), uuid4(), TEAM_ID, PROBLEM_ID, "ACCEPTED", SUBMITTED_AT, sequence=2
     )
-  
+
     service.apply_verdict_event(
         uuid4(), uuid4(), TEAM_ID, PROBLEM_ID, "WRONG_ANSWER", SUBMITTED_AT, sequence=1
     )
 
     assert service.last_sequence == 2
-  
+
     assert len(service.attempts) == 2
 
 
@@ -130,12 +129,12 @@ def test_standings_recompute_is_idempotent():
     second = service.get_standings()
 
     assert first.rows[0].solved == second.rows[0].solved == 1
- 
+
     assert first.rows[0].penalty == second.rows[0].penalty == 30
 
 
 def test_verdict_event_body_round_trips_into_standings():
-   
+
     service = _make_service()
     submission_id = uuid4()
     event_id = uuid4()
@@ -168,7 +167,6 @@ def test_freeze_keeps_public_table_while_processing_continues():
         uuid4(), uuid4(), TEAM_ID, PROBLEM_ID, "ACCEPTED", SUBMITTED_AT
     )
     frozen = service.freeze()
-
 
     service.apply_verdict_event(
         uuid4(),

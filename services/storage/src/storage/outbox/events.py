@@ -72,7 +72,9 @@ def build_submission_verdict_event(
 ) -> NewOutboxEvent:
     """Событие бывает только для status = COMPLETED и обязано содержать вердикт (при SYSTEM_ERROR события нет)."""
     if status is not SubmissionStatus.COMPLETED or verdict is None:
-        raise ValueError("submission.verdict.v1 публикуется только для COMPLETED с вердиктом")
+        raise ValueError(
+            "submission.verdict.v1 публикуется только для COMPLETED с вердиктом"
+        )
     event_id = event_id or uuid4()
     payload = {
         "eventId": str(event_id),

@@ -11,7 +11,6 @@ from domain.models import (
     Standings,
     SubmissionAttempt,
     Team,
-    Verdict,
 )
 
 PENALTY_MINUTES_PER_REJECTED_ATTEMPT = 20
@@ -44,7 +43,9 @@ def compute_problem_result(
         accepted_at = first_accepted_attempt.submitted_at
         delta_seconds = max(0.0, (accepted_at - contest_starts_at).total_seconds())
         minutes_from_start = int(delta_seconds // 60)
-        total_penalty = minutes_from_start + failed_attempts * PENALTY_MINUTES_PER_REJECTED_ATTEMPT
+        total_penalty = (
+            minutes_from_start + failed_attempts * PENALTY_MINUTES_PER_REJECTED_ATTEMPT
+        )
         return ProblemResult(
             problem_id=problem_id,
             attempts=failed_attempts + 1,
@@ -90,7 +91,11 @@ def compute_standings(
                 prob_attempts,
                 contest.starts_at,
             )
-            if filter_problems_with_no_attempts and res.attempts == 0 and not res.accepted:
+            if (
+                filter_problems_with_no_attempts
+                and res.attempts == 0
+                and not res.accepted
+            ):
                 continue
             problem_results.append(res)
 
@@ -102,7 +107,9 @@ def compute_standings(
 
     standing_rows: list[StandingRow] = []
     current_rank = 1
-    for i, (solved, penalty, team_id, team_name, problem_results) in enumerate(rows_data):
+    for i, (solved, penalty, team_id, team_name, problem_results) in enumerate(
+        rows_data
+    ):
         if i > 0:
             prev_solved = rows_data[i - 1][0]
             prev_penalty = rows_data[i - 1][1]

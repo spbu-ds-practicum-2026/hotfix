@@ -10,7 +10,6 @@ from uuid import UUID
 from domain.models import (
     Contest,
     Problem,
-    ProblemResult,
     SubmissionAttempt,
     SubmissionStatus,
     Team,
@@ -27,11 +26,13 @@ FIXTURES_DIR = Path(__file__).resolve().parent.parent / "fixtures" / "standings"
 
 
 def parse_iso(ts: str) -> datetime:
-    return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    return datetime.fromisoformat(ts)
 
 
 class TestIcpcScoring(unittest.TestCase):
-    def test_first_accepted_calculates_penalty_and_ignores_subsequent_attempts(self) -> None:
+    def test_first_accepted_calculates_penalty_and_ignores_subsequent_attempts(
+        self,
+    ) -> None:
         starts_at = parse_iso("2026-10-15T10:00:00Z")
         prob_id = UUID("aaaa0000-0000-0000-0000-000000000000")
         team_id = UUID("aaaa1111-1111-1111-1111-111111111111")
@@ -156,9 +157,15 @@ class TestFixturesValidation(unittest.TestCase):
         )
         problems = [prob_a, prob_b]
 
-        team_a = Team(UUID("aaaa1111-1111-1111-1111-111111111111"), contest.contest_id, "Team A")
-        team_b = Team(UUID("bbbb2222-2222-2222-2222-222222222222"), contest.contest_id, "Team B")
-        team_c = Team(UUID("cccc3333-3333-3333-3333-333333333333"), contest.contest_id, "Team C")
+        team_a = Team(
+            UUID("aaaa1111-1111-1111-1111-111111111111"), contest.contest_id, "Team A"
+        )
+        team_b = Team(
+            UUID("bbbb2222-2222-2222-2222-222222222222"), contest.contest_id, "Team B"
+        )
+        team_c = Team(
+            UUID("cccc3333-3333-3333-3333-333333333333"), contest.contest_id, "Team C"
+        )
         teams = [team_a, team_b, team_c]
 
         attempts_by_team: dict[UUID, list[SubmissionAttempt]] = {
@@ -282,8 +289,12 @@ class TestFixturesValidation(unittest.TestCase):
         )
         problems = [prob_a, prob_b]
 
-        team_b = Team(UUID("bbbb2222-2222-2222-2222-222222222222"), contest.contest_id, "Team B")
-        team_a = Team(UUID("aaaa1111-1111-1111-1111-111111111111"), contest.contest_id, "Team A")
+        team_b = Team(
+            UUID("bbbb2222-2222-2222-2222-222222222222"), contest.contest_id, "Team B"
+        )
+        team_a = Team(
+            UUID("aaaa1111-1111-1111-1111-111111111111"), contest.contest_id, "Team A"
+        )
         teams = [team_a, team_b]
 
         attempts_by_team: dict[UUID, list[SubmissionAttempt]] = {
@@ -373,8 +384,12 @@ class TestFixturesValidation(unittest.TestCase):
         )
         problems = [prob_b]
 
-        team_c = Team(UUID("cccc3333-3333-3333-3333-333333333333"), contest.contest_id, "Team C")
-        team_a = Team(UUID("aaaa1111-1111-1111-1111-111111111111"), contest.contest_id, "Team A")
+        team_c = Team(
+            UUID("cccc3333-3333-3333-3333-333333333333"), contest.contest_id, "Team C"
+        )
+        team_a = Team(
+            UUID("aaaa1111-1111-1111-1111-111111111111"), contest.contest_id, "Team A"
+        )
         teams = [team_c, team_a]
 
         initial_attempts = [
@@ -437,7 +452,9 @@ class TestFixturesValidation(unittest.TestCase):
 
         unfrozen_standings = service.unfreeze()
         self.assertFalse(unfrozen_standings.frozen)
-        team_a_row = next(r for r in unfrozen_standings.rows if r.team_id == team_a.team_id)
+        team_a_row = next(
+            r for r in unfrozen_standings.rows if r.team_id == team_a.team_id
+        )
         self.assertEqual(team_a_row.solved, 1)
         self.assertEqual(team_a_row.penalty, 100)
         self.assertEqual(team_a_row.rank, 2)
@@ -453,10 +470,18 @@ class TestSeedBenchmarkAndConcurrency(unittest.TestCase):
             starts_at=starts_at,
             ends_at=starts_at + timedelta(hours=5),
         )
-        prob_a = Problem(UUID("aaaa0000-0000-0000-0000-000000000000"), contest_id, "A", "Problem A")
-        team_zeta = Team(UUID("00000000-0000-0000-0000-000000000001"), contest_id, "Zeta")
-        team_alpha = Team(UUID("00000000-0000-0000-0000-000000000009"), contest_id, "Alpha")
-        team_beta = Team(UUID("00000000-0000-0000-0000-000000000005"), contest_id, "Beta")
+        prob_a = Problem(
+            UUID("aaaa0000-0000-0000-0000-000000000000"), contest_id, "A", "Problem A"
+        )
+        team_zeta = Team(
+            UUID("00000000-0000-0000-0000-000000000001"), contest_id, "Zeta"
+        )
+        team_alpha = Team(
+            UUID("00000000-0000-0000-0000-000000000009"), contest_id, "Alpha"
+        )
+        team_beta = Team(
+            UUID("00000000-0000-0000-0000-000000000005"), contest_id, "Beta"
+        )
 
         attempts_by_team = {
             team_zeta.team_id: [
@@ -491,7 +516,9 @@ class TestSeedBenchmarkAndConcurrency(unittest.TestCase):
             attempts_by_team=attempts_by_team,
         )
 
-        self.assertEqual([r.team_name for r in standings.rows], ["Alpha", "Zeta", "Beta"])
+        self.assertEqual(
+            [r.team_name for r in standings.rows], ["Alpha", "Zeta", "Beta"]
+        )
         self.assertEqual([r.rank for r in standings.rows], [1, 1, 3])
 
     def test_seed_demo_contest_matches_dod_benchmark(self) -> None:
@@ -509,8 +536,11 @@ class TestSeedBenchmarkAndConcurrency(unittest.TestCase):
                     team_id=item.team_id,
                     problem_id=item.problem_id,
                     status=SubmissionStatus(item.status.value),
-                    verdict=Verdict(item.verdict.value) if item.verdict is not None else None,
-                    submitted_at=starts_at + timedelta(minutes=item.minutes_after_start),
+                    verdict=Verdict(item.verdict.value)
+                    if item.verdict is not None
+                    else None,
+                    submitted_at=starts_at
+                    + timedelta(minutes=item.minutes_after_start),
                 )
                 for item in seed.SEED_SUBMISSIONS
             ]
@@ -518,13 +548,62 @@ class TestSeedBenchmarkAndConcurrency(unittest.TestCase):
             starts_at = parse_iso("2026-10-16T09:00:00Z")
             ends_at = parse_iso("2026-10-16T14:00:00Z")
             seed_rows = [
-                ("s1", seed_ids.TEAM_ALPHA_ID, seed_ids.PROBLEM_A_ID, 12, SubmissionStatus.COMPLETED, Verdict.ACCEPTED),
-                ("s2", seed_ids.TEAM_BETA_ID, seed_ids.PROBLEM_A_ID, 20, SubmissionStatus.COMPLETED, Verdict.WRONG_ANSWER),
-                ("s3", seed_ids.TEAM_BETA_ID, seed_ids.PROBLEM_A_ID, 45, SubmissionStatus.COMPLETED, Verdict.ACCEPTED),
-                ("s4", seed_ids.TEAM_ALPHA_ID, seed_ids.PROBLEM_B_ID, 65, SubmissionStatus.COMPLETED, Verdict.TIME_LIMIT_EXCEEDED),
-                ("s5", seed_ids.TEAM_ALPHA_ID, seed_ids.PROBLEM_B_ID, 80, SubmissionStatus.SYSTEM_ERROR, None),
-                ("s6", seed_ids.TEAM_ALPHA_ID, seed_ids.PROBLEM_B_ID, 90, SubmissionStatus.PROCESSING, None),
-                ("s7", seed_ids.TEAM_BETA_ID, seed_ids.PROBLEM_B_ID, 100, SubmissionStatus.QUEUED, None),
+                (
+                    "s1",
+                    seed_ids.TEAM_ALPHA_ID,
+                    seed_ids.PROBLEM_A_ID,
+                    12,
+                    SubmissionStatus.COMPLETED,
+                    Verdict.ACCEPTED,
+                ),
+                (
+                    "s2",
+                    seed_ids.TEAM_BETA_ID,
+                    seed_ids.PROBLEM_A_ID,
+                    20,
+                    SubmissionStatus.COMPLETED,
+                    Verdict.WRONG_ANSWER,
+                ),
+                (
+                    "s3",
+                    seed_ids.TEAM_BETA_ID,
+                    seed_ids.PROBLEM_A_ID,
+                    45,
+                    SubmissionStatus.COMPLETED,
+                    Verdict.ACCEPTED,
+                ),
+                (
+                    "s4",
+                    seed_ids.TEAM_ALPHA_ID,
+                    seed_ids.PROBLEM_B_ID,
+                    65,
+                    SubmissionStatus.COMPLETED,
+                    Verdict.TIME_LIMIT_EXCEEDED,
+                ),
+                (
+                    "s5",
+                    seed_ids.TEAM_ALPHA_ID,
+                    seed_ids.PROBLEM_B_ID,
+                    80,
+                    SubmissionStatus.SYSTEM_ERROR,
+                    None,
+                ),
+                (
+                    "s6",
+                    seed_ids.TEAM_ALPHA_ID,
+                    seed_ids.PROBLEM_B_ID,
+                    90,
+                    SubmissionStatus.PROCESSING,
+                    None,
+                ),
+                (
+                    "s7",
+                    seed_ids.TEAM_BETA_ID,
+                    seed_ids.PROBLEM_B_ID,
+                    100,
+                    SubmissionStatus.QUEUED,
+                    None,
+                ),
             ]
             submissions = [
                 SubmissionAttempt(
@@ -551,7 +630,9 @@ class TestSeedBenchmarkAndConcurrency(unittest.TestCase):
             Team(seed_ids.TEAM_BETA_ID, seed_ids.CONTEST_ID, "Beta"),
         ]
         problems = [
-            Problem(seed_ids.PROBLEM_A_ID, seed_ids.CONTEST_ID, "A", "Sum of Two Numbers"),
+            Problem(
+                seed_ids.PROBLEM_A_ID, seed_ids.CONTEST_ID, "A", "Sum of Two Numbers"
+            ),
             Problem(seed_ids.PROBLEM_B_ID, seed_ids.CONTEST_ID, "B", "Shortest Path"),
         ]
 
@@ -588,7 +669,9 @@ class TestSeedBenchmarkAndConcurrency(unittest.TestCase):
         with self.assertRaises(ContestMigratingError):
             recalculate_contest(contest_id, repo)
 
-    def test_recalculate_contest_concurrent_threads_match_fresh_calculation(self) -> None:
+    def test_recalculate_contest_concurrent_threads_match_fresh_calculation(
+        self,
+    ) -> None:
         contest_id = UUID("33333333-3333-3333-3333-333333333333")
         starts_at = parse_iso("2026-10-15T10:00:00Z")
         contest = Contest(
@@ -599,8 +682,12 @@ class TestSeedBenchmarkAndConcurrency(unittest.TestCase):
         )
         team_a = Team(UUID("aaaa1111-1111-1111-1111-111111111111"), contest_id, "Alpha")
         team_b = Team(UUID("bbbb2222-2222-2222-2222-222222222222"), contest_id, "Beta")
-        prob_a = Problem(UUID("aaaa0000-0000-0000-0000-000000000000"), contest_id, "A", "Problem A")
-        prob_b = Problem(UUID("bbbb0000-0000-0000-0000-000000000000"), contest_id, "B", "Problem B")
+        prob_a = Problem(
+            UUID("aaaa0000-0000-0000-0000-000000000000"), contest_id, "A", "Problem A"
+        )
+        prob_b = Problem(
+            UUID("bbbb0000-0000-0000-0000-000000000000"), contest_id, "B", "Problem B"
+        )
 
         submissions = [
             SubmissionAttempt(
@@ -656,7 +743,13 @@ class TestSeedBenchmarkAndConcurrency(unittest.TestCase):
                 barrier.wait()
                 for _ in range(20):
                     recalculate_contest(contest_id, repo)
-            except Exception as exc:
+            except (
+                AssertionError,
+                LookupError,
+                RuntimeError,
+                TypeError,
+                ValueError,
+            ) as exc:
                 errors.append(exc)
 
         t1 = threading.Thread(target=worker)

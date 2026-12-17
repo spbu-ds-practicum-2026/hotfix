@@ -22,8 +22,12 @@ class PostgresCluster:
 
         config = self.settings.shards[shard]
         return psycopg.connect(
-            host=config.host, port=config.port, user=config.user, password=config.password,
-            dbname=config.database, connect_timeout=3,
+            host=config.host,
+            port=config.port,
+            user=config.user,
+            password=config.password,
+            dbname=config.database,
+            connect_timeout=3,
         )
 
     def execute(self, shard, query, params=()):
@@ -57,7 +61,9 @@ def api_app():
 @pytest.fixture
 def postgres_cluster(monkeypatch):
     if os.getenv("POSTGRES_TEST_SHARDS") != "1":
-        pytest.skip("Set POSTGRES_TEST_SHARDS=1 to run against three PostgreSQL servers")
+        pytest.skip(
+            "Set POSTGRES_TEST_SHARDS=1 to run against three PostgreSQL servers"
+        )
 
     import psycopg
     from alembic import command
@@ -78,10 +84,14 @@ def postgres_cluster(monkeypatch):
                 "user": os.getenv(f"{prefix}_USER") or "verdict",
                 "password": os.getenv(f"{prefix}_PASSWORD") or "change_me",
             }
-            with psycopg.connect(**server, dbname="postgres", autocommit=True, connect_timeout=3) as conn:
-                conn.execute(sql.SQL("CREATE DATABASE {} TEMPLATE template0 ENCODING 'UTF8'").format(
-                    sql.Identifier(database)
-                ))
+            with psycopg.connect(
+                **server, dbname="postgres", autocommit=True, connect_timeout=3
+            ) as conn:
+                conn.execute(
+                    sql.SQL(
+                        "CREATE DATABASE {} TEMPLATE template0 ENCODING 'UTF8'"
+                    ).format(sql.Identifier(database))
+                )
             servers.append(server)
             for key, value in server.items():
                 monkeypatch.setenv(f"{prefix}_{key.upper()}", value)
@@ -91,8 +101,14 @@ def postgres_cluster(monkeypatch):
         yield PostgresCluster(load_settings())
     finally:
         for server in servers:
-            with psycopg.connect(**server, dbname="postgres", autocommit=True, connect_timeout=3) as conn:
-                conn.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(database)))
+            with psycopg.connect(
+                **server, dbname="postgres", autocommit=True, connect_timeout=3
+            ) as conn:
+                conn.execute(
+                    sql.SQL("DROP DATABASE {} WITH (FORCE)").format(
+                        sql.Identifier(database)
+                    )
+                )
 
 
 @pytest.fixture
@@ -107,8 +123,12 @@ def open_contests(postgres_cluster):
     for contest in OPEN_CONTESTS:
         owner = ring.owner(contest.contest_id)
         contests[owner] = replace(
-            contest, starts_at=now - timedelta(hours=1), ends_at=now + timedelta(hours=1)
+            contest,
+            starts_at=now - timedelta(hours=1),
+            ends_at=now + timedelta(hours=1),
         )
     assert set(contests) == {0, 1}
-    asyncio.run(postgres_cluster.place((contest, shard) for shard, contest in contests.items()))
+    asyncio.run(
+        postgres_cluster.place((contest, shard) for shard, contest in contests.items())
+    )
     return contests

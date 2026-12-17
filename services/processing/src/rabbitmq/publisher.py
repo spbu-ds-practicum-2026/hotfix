@@ -32,7 +32,9 @@ class AioPikaPublisher:
         except TimeoutError:
             return False
         except (
-            aio_pika.exceptions.AMQPError, aio_pika.exceptions.ChannelInvalidStateError, OSError
+            aio_pika.exceptions.AMQPError,
+            aio_pika.exceptions.ChannelInvalidStateError,
+            OSError,
         ) as error:
             raise BrokerUnavailableError(str(error)) from error
         return True

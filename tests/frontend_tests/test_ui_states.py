@@ -1,4 +1,3 @@
-
 import pytest
 from fastapi.testclient import TestClient
 
@@ -98,7 +97,7 @@ def test_contest_page_shows_problems_teams_and_form(ui):
     assert "Hello, Verdict!" in response.text
     assert "Team Alpha" in response.text
     assert 'action="/submit"' in response.text
-   
+
     assert '<option value="cpp">C++</option>' in response.text
     assert 'value="python"' not in response.text
 

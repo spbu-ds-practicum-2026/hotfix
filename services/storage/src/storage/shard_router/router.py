@@ -16,7 +16,11 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from storage.config import StorageSettings, load_settings
 from storage.repositories.contest_repository import ContestRepository
-from storage.repositories.errors import ContestNotFoundError, ContestUnavailableError, StorageUnavailableError
+from storage.repositories.errors import (
+    ContestNotFoundError,
+    ContestUnavailableError,
+    StorageUnavailableError,
+)
 from storage.repositories.models import (
     ContestSchedule,
     CreateSubmissionResult,
@@ -50,9 +54,13 @@ class ShardRouter:
 
     def engine(self, shard_id: int) -> AsyncEngine:
         if shard_id not in self.settings.shards:
-            raise KeyError(f"Шард {shard_id} не настроен (см. POSTGRES_SHARD_<N>_* в .env)")
+            raise KeyError(
+                f"Шард {shard_id} не настроен (см. POSTGRES_SHARD_<N>_* в .env)"
+            )
         if shard_id not in self._engines:
-            self._engines[shard_id] = create_async_engine(self.settings.shards[shard_id].url, pool_pre_ping=True)
+            self._engines[shard_id] = create_async_engine(
+                self.settings.shards[shard_id].url, pool_pre_ping=True
+            )
         return self._engines[shard_id]
 
     def submission_repository(self, shard_id: int) -> SubmissionRepository:
@@ -67,7 +75,10 @@ class ShardRouter:
 
     def all_repositories(self) -> list[SubmissionRepository]:
         """Репозитории всех настроенных шардов: для Outbox publisher и Watchdog."""
-        return [self.submission_repository(shard_id) for shard_id in self.configured_shard_ids]
+        return [
+            self.submission_repository(shard_id)
+            for shard_id in self.configured_shard_ids
+        ]
 
     # ------------------------------------------------------------------ поиск по contestId
 
@@ -83,7 +94,9 @@ class ShardRouter:
             if shard_id == owner:
                 continue
             try:
-                contest = await self.contest_repository(shard_id).get_contest_schedule(contest_id)
+                contest = await self.contest_repository(shard_id).get_contest_schedule(
+                    contest_id
+                )
             except StorageUnavailableError as error:
                 unavailable = error
                 continue
@@ -107,13 +120,17 @@ class ShardRouter:
 
     # ------------------------------------------------------------------ поиск по submissionId
 
-    async def _find_submission(self, submission_id: UUID) -> tuple[int, SubmissionRecord] | None:
+    async def _find_submission(
+        self, submission_id: UUID
+    ) -> tuple[int, SubmissionRecord] | None:
         """При переносе активная копия имеет приоритет, затем владелец по кольцу."""
         found: list[tuple[int, SubmissionRecord]] = []
         unavailable = None
         for shard_id in self.configured_shard_ids:
             try:
-                record = await self.submission_repository(shard_id).get_submission_by_id(submission_id)
+                record = await self.submission_repository(
+                    shard_id
+                ).get_submission_by_id(submission_id)
             except StorageUnavailableError as error:
                 unavailable = error
                 continue
@@ -128,18 +145,24 @@ class ShardRouter:
         found.sort(key=lambda hit: hit[0] != self.shard_for_contest(hit[1].contest_id))
         for shard_id, record in found:
             try:
-                contest = await self.contest_repository(shard_id).get_contest_schedule(record.contest_id)
+                contest = await self.contest_repository(shard_id).get_contest_schedule(
+                    record.contest_id
+                )
             except StorageUnavailableError:
                 continue
             if contest is not None and contest.migration_state == "ACTIVE":
                 return shard_id, record
         return found[0]
 
-    async def get_submission_by_id(self, submission_id: UUID) -> SubmissionRecord | None:
+    async def get_submission_by_id(
+        self, submission_id: UUID
+    ) -> SubmissionRecord | None:
         found = await self._find_submission(submission_id)
         return None if found is None else found[1]
 
-    async def find_repository_for_submission(self, submission_id: UUID) -> SubmissionRepository | None:
+    async def find_repository_for_submission(
+        self, submission_id: UUID
+    ) -> SubmissionRepository | None:
         found = await self._find_submission(submission_id)
         return None if found is None else self.submission_repository(found[0])
 
@@ -165,18 +188,24 @@ class RoutedSubmissionRepository:
     ) -> CreateSubmissionResult:
         shard_id = await self._router.find_shard_for_contest(self._contest_id)
         try:
-            return await self._router.submission_repository(shard_id).create_submission_with_outbox(
+            return await self._router.submission_repository(
+                shard_id
+            ).create_submission_with_outbox(
                 submission, event, idempotency_key, payload_hash
             )
         except (ContestNotFoundError, ContestUnavailableError):
             current_shard = await self._router.find_shard_for_contest(self._contest_id)
             if current_shard == shard_id:
                 raise
-        return await self._router.submission_repository(current_shard).create_submission_with_outbox(
+        return await self._router.submission_repository(
+            current_shard
+        ).create_submission_with_outbox(
             submission, event, idempotency_key, payload_hash
         )
 
-    async def get_submission_by_id(self, submission_id: UUID) -> SubmissionRecord | None:
+    async def get_submission_by_id(
+        self, submission_id: UUID
+    ) -> SubmissionRecord | None:
         return await self._router.get_submission_by_id(submission_id)
 
 
@@ -185,10 +214,14 @@ class RoutedContestRepository:
         self._router = router
         self._contest_id = contest_id
 
-    async def get_contest_schedule(self, contest_id: UUID | None = None) -> ContestSchedule | None:
+    async def get_contest_schedule(
+        self, contest_id: UUID | None = None
+    ) -> ContestSchedule | None:
         target = contest_id or self._contest_id
         shard_id = await self._router.find_shard_for_contest(target)
-        return await self._router.contest_repository(shard_id).get_contest_schedule(target)
+        return await self._router.contest_repository(shard_id).get_contest_schedule(
+            target
+        )
 
     async def contest_exists(self, contest_id: UUID | None = None) -> bool:
         return await self.get_contest_schedule(contest_id) is not None

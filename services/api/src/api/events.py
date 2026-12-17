@@ -2,10 +2,9 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import Field
-
 from contracts.schemas import CamelModel
 from contracts.statuses import SubmissionStatus, Verdict
+from pydantic import Field
 
 
 class EventBase(CamelModel):

@@ -9,12 +9,12 @@ from uuid import UUID, uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from config import ProcessingSettings  # noqa: E402
-from contracts.statuses import SubmissionStatus, Verdict  # noqa: E402
-from judge0.fake_judge0 import FakeJudge0  # noqa: E402
-from retry.policy import backoff_delay_seconds  # noqa: E402
-from worker.handler import SubmissionHandler  # noqa: E402
-from worker.ports import (  # noqa: E402
+from config import ProcessingSettings
+from contracts.statuses import SubmissionStatus, Verdict
+from judge0.fake_judge0 import FakeJudge0
+from retry.policy import backoff_delay_seconds
+from worker.handler import SubmissionHandler
+from worker.ports import (
     AffectedSubmission,
     Claim,
     DeadLetter,
@@ -23,7 +23,7 @@ from worker.ports import (  # noqa: E402
     SubmissionNotFoundError,
     WriteResultOutcome,
 )
-from worker.watchdog import Watchdog  # noqa: E402
+from worker.watchdog import Watchdog
 
 ENVIRONMENT = {
     "RABBITMQ_HOST": "rabbitmq",
@@ -115,7 +115,9 @@ class InMemoryWorkerStore:
         row.sequence += 1
         return WriteResultOutcome.SUCCESS
 
-    async def mark_retrying(self, submission_id, fencing_token, reason, next_attempt_at):
+    async def mark_retrying(
+        self, submission_id, fencing_token, reason, next_attempt_at
+    ):
         row = self.rows[submission_id]
         if not self._owns(row, fencing_token):
             return False
@@ -137,11 +139,25 @@ class InMemoryWorkerStore:
     async def recover_expired(self, limit, max_attempts):
         affected = []
         for submission_id, row in self.rows.items():
-            if row.status is SubmissionStatus.PROCESSING and row.lease_until < self._clock():
+            if (
+                row.status is SubmissionStatus.PROCESSING
+                and row.lease_until < self._clock()
+            ):
                 exhausted = row.attempt_count >= max_attempts
-                row.status = SubmissionStatus.SYSTEM_ERROR if exhausted else SubmissionStatus.RETRYING
-                row.next_attempt_at = None if exhausted else self._clock() + timedelta(
-                    seconds=backoff_delay_seconds(self._settings, row.attempt_count, self._random)
+                row.status = (
+                    SubmissionStatus.SYSTEM_ERROR
+                    if exhausted
+                    else SubmissionStatus.RETRYING
+                )
+                row.next_attempt_at = (
+                    None
+                    if exhausted
+                    else self._clock()
+                    + timedelta(
+                        seconds=backoff_delay_seconds(
+                            self._settings, row.attempt_count, self._random
+                        )
+                    )
                 )
                 row.sequence += 1
                 affected.append(AffectedSubmission(submission_id, row.status))
@@ -150,7 +166,10 @@ class InMemoryWorkerStore:
     async def enqueue_due_retries(self, limit):
         count = 0
         for submission_id, row in self.rows.items():
-            if row.status is SubmissionStatus.RETRYING and row.next_attempt_at <= self._clock():
+            if (
+                row.status is SubmissionStatus.RETRYING
+                and row.next_attempt_at <= self._clock()
+            ):
                 row.status = SubmissionStatus.QUEUED
                 row.next_attempt_at = None
                 row.sequence += 1
@@ -171,7 +190,9 @@ class DeadLetterList:
 
 
 def delivery_for(submission_id: UUID) -> Delivery:
-    return Delivery(uuid4(), json.dumps({"schemaVersion": 1, "submissionId": str(submission_id)}))
+    return Delivery(
+        uuid4(), json.dumps({"schemaVersion": 1, "submissionId": str(submission_id)})
+    )
 
 
 async def main() -> None:
@@ -181,7 +202,14 @@ async def main() -> None:
     judge = FakeJudge0()
     dead_letters = DeadLetterList()
     handler = SubmissionHandler(
-        store, judge, dead_letters, settings, uuid4(), (ConnectionError,), random.Random(1), clock
+        store,
+        judge,
+        dead_letters,
+        settings,
+        uuid4(),
+        (ConnectionError,),
+        random.Random(1),
+        clock,
     )
     watchdog = Watchdog(store, settings, (ConnectionError,))
 
@@ -192,7 +220,8 @@ async def main() -> None:
                 waiting = [
                     row.next_attempt_at
                     for row in store.rows.values()
-                    if row.status is SubmissionStatus.RETRYING and row.next_attempt_at is not None
+                    if row.status is SubmissionStatus.RETRYING
+                    and row.next_attempt_at is not None
                 ]
                 if not waiting:
                     return
@@ -204,11 +233,19 @@ async def main() -> None:
     def show(title: str, submission_id: UUID) -> None:
         row = store.rows[submission_id]
         verdict = row.verdict.value if row.verdict else None
-        print(f"{title:<42} status={row.status.value:<12} verdict={verdict} "
-              f"attempts={row.attempt_count} token={row.fencing_token} sequence={row.sequence}")
+        print(
+            f"{title:<42} status={row.status.value:<12} verdict={verdict} "
+            f"attempts={row.attempt_count} token={row.fencing_token} sequence={row.sequence}"
+        )
 
     print("== пять вердиктов ==")
-    for scenario in ("accepted", "wrong_answer", "compilation_error", "time_limit_exceeded", "runtime_error"):
+    for scenario in (
+        "accepted",
+        "wrong_answer",
+        "compilation_error",
+        "time_limit_exceeded",
+        "runtime_error",
+    ):
         submission_id = store.add(f"int main(){{}}\n// @judge: {scenario}")
         await drain()
         show(scenario, submission_id)
@@ -230,7 +267,12 @@ async def main() -> None:
     await drain()
     judge.set_unavailable(False)
     show("Judge0 недоступен 3 раза", submission_id)
-    print("записей в DLQ:", len(dead_letters.items), "| причина:", dead_letters.items[-1].reason)
+    print(
+        "записей в DLQ:",
+        len(dead_letters.items),
+        "| причина:",
+        dead_letters.items[-1].reason,
+    )
 
     print("\n== таймаут Judge0 вместо вердикта ==")
     submission_id = store.add("// @judge: timeout")
@@ -249,42 +291,72 @@ async def main() -> None:
     print("\n== fencing: зависший worker A и новый worker B ==")
     submission_id = store.add("// @judge: accepted")
     store.queue.get_nowait()
-    claim_a = await store.claim_submission(submission_id, uuid4(), settings.lease_seconds)
+    claim_a = await store.claim_submission(
+        submission_id, uuid4(), settings.lease_seconds
+    )
     clock.advance(settings.lease_seconds + 1)
     await watchdog.run_once()
     delay = (store.rows[submission_id].next_attempt_at - clock()).total_seconds()
-    print(f"watchdog перевёл в RETRYING с задержкой {delay:.2f} с (повтор не мгновенный)")
+    print(
+        f"watchdog перевёл в RETRYING с задержкой {delay:.2f} с (повтор не мгновенный)"
+    )
     clock.advance(settings.retry_max_delay_seconds)
     await watchdog.run_once()
-    claim_b = await store.claim_submission(submission_id, uuid4(), settings.lease_seconds)
-    stale = await store.write_result(submission_id, claim_a.fencing_token, Verdict.WRONG_ANSWER)
-    fresh = await store.write_result(submission_id, claim_b.fencing_token, Verdict.ACCEPTED)
-    print(f"токен A={claim_a.fencing_token}: {stale.value}; токен B={claim_b.fencing_token}: {fresh.value}")
+    claim_b = await store.claim_submission(
+        submission_id, uuid4(), settings.lease_seconds
+    )
+    stale = await store.write_result(
+        submission_id, claim_a.fencing_token, Verdict.WRONG_ANSWER
+    )
+    fresh = await store.write_result(
+        submission_id, claim_b.fencing_token, Verdict.ACCEPTED
+    )
+    print(
+        f"токен A={claim_a.fencing_token}: {stale.value}; токен B={claim_b.fencing_token}: {fresh.value}"
+    )
     show("итог", submission_id)
 
     print("\n== посылки нет ни на одном шарде ==")
     before = len(dead_letters.items)
     decision = await handler.handle(delivery_for(uuid4()))
-    print("решение:", decision.value, "| записей в DLQ добавилось:", len(dead_letters.items) - before,
-          "| причина:", dead_letters.items[-1].reason)
+    print(
+        "решение:",
+        decision.value,
+        "| записей в DLQ добавилось:",
+        len(dead_letters.items) - before,
+        "| причина:",
+        dead_letters.items[-1].reason,
+    )
 
     print("\n== неподдерживаемая schemaVersion ==")
     before = len(dead_letters.items)
     body = json.dumps({"schemaVersion": 2, "submissionId": str(uuid4())})
     decision = await handler.handle(Delivery(uuid4(), body))
-    print("решение:", decision.value, "| записей в DLQ добавилось:", len(dead_letters.items) - before,
-          "| причина:", dead_letters.items[-1].reason)
+    print(
+        "решение:",
+        decision.value,
+        "| записей в DLQ добавилось:",
+        len(dead_letters.items) - before,
+        "| причина:",
+        dead_letters.items[-1].reason,
+    )
 
     print("\n== аренда истекла до записи результата ==")
     submission_id = store.add("// @judge: accepted")
     store.queue.get_nowait()
-    expired_claim = await store.claim_submission(submission_id, uuid4(), settings.lease_seconds)
+    expired_claim = await store.claim_submission(
+        submission_id, uuid4(), settings.lease_seconds
+    )
     clock.advance(settings.lease_seconds + 1)
-    outcome = await store.write_result(submission_id, expired_claim.fencing_token, Verdict.ACCEPTED)
+    outcome = await store.write_result(
+        submission_id, expired_claim.fencing_token, Verdict.ACCEPTED
+    )
     print("запись с верным токеном после истечения аренды:", outcome.value)
     await watchdog.run_once()
     delay = (store.rows[submission_id].next_attempt_at - clock()).total_seconds()
-    print(f"watchdog перевёл в RETRYING с задержкой {delay:.2f} с (повтор не мгновенный)")
+    print(
+        f"watchdog перевёл в RETRYING с задержкой {delay:.2f} с (повтор не мгновенный)"
+    )
     await drain()
     show("после watchdog и повторной проверки", submission_id)
 

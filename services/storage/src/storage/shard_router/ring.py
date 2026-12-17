@@ -30,8 +30,7 @@ def shard_name(shard_id: int) -> str:
 def parse_shard_id(token: str) -> int:
     """'postgres_shard_2' или '2' -> 2."""
     cleaned = token.strip()
-    if cleaned.startswith(SHARD_NAME_PREFIX):
-        cleaned = cleaned[len(SHARD_NAME_PREFIX):]
+    cleaned = cleaned.removeprefix(SHARD_NAME_PREFIX)
     try:
         shard_id = int(cleaned)
     except ValueError:
@@ -45,7 +44,9 @@ def parse_active_shards(raw_value: str | None) -> tuple[int, ...]:
     """'postgres_shard_0,postgres_shard_1' -> (0, 1). Пустое значение -> шарды по умолчанию (0, 1)."""
     if raw_value is None or not raw_value.strip():
         return DEFAULT_ACTIVE_SHARD_IDS
-    shard_ids = sorted({parse_shard_id(part) for part in raw_value.split(",") if part.strip()})
+    shard_ids = sorted(
+        {parse_shard_id(part) for part in raw_value.split(",") if part.strip()}
+    )
     return tuple(shard_ids) if shard_ids else DEFAULT_ACTIVE_SHARD_IDS
 
 
@@ -77,7 +78,9 @@ class ConsistentHashRing:
         self._owners = [owner for _, owner in points]
 
     def get_node(self, key: str) -> str:
-        index = bisect_right(self._positions, _stable_position(key)) % len(self._positions)
+        index = bisect_right(self._positions, _stable_position(key)) % len(
+            self._positions
+        )
         return self._owners[index]
 
 
@@ -91,7 +94,8 @@ class ShardRing:
     ) -> None:
         self.shard_ids = tuple(sorted(set(shard_ids)))
         self._ring = ConsistentHashRing(
-            tuple(shard_name(shard_id) for shard_id in self.shard_ids), virtual_nodes_per_node
+            tuple(shard_name(shard_id) for shard_id in self.shard_ids),
+            virtual_nodes_per_node,
         )
 
     def owner(self, contest_id: UUID | str) -> int:
@@ -103,7 +107,9 @@ def _cached_ring(shard_ids: tuple[int, ...], virtual_nodes: int) -> ShardRing:
     return ShardRing(shard_ids, virtual_nodes)
 
 
-def active_shard_ids_from_environment(environment: Mapping[str, str] | None = None) -> tuple[int, ...]:
+def active_shard_ids_from_environment(
+    environment: Mapping[str, str] | None = None,
+) -> tuple[int, ...]:
     source = os.environ if environment is None else environment
     return parse_active_shards(source.get("ACTIVE_SHARDS"))
 
@@ -115,5 +121,7 @@ def virtual_nodes_from_environment(environment: Mapping[str, str] | None = None)
 
 def shard_index_for_contest(contest_id: UUID) -> int:
     """Номер шарда, на котором лежат все данные соревнования (по текущему ACTIVE_SHARDS)."""
-    ring = _cached_ring(active_shard_ids_from_environment(), virtual_nodes_from_environment())
+    ring = _cached_ring(
+        active_shard_ids_from_environment(), virtual_nodes_from_environment()
+    )
     return ring.owner(contest_id)

@@ -2,7 +2,6 @@ from app.models.contracts import ApiErrorCode
 
 
 class ApiError(Exception):
-    
     def __init__(
         self,
         http_status: int,
