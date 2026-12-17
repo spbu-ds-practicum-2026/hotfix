@@ -38,7 +38,9 @@ class PendingOutbox:
     async def record_outbox_publish_failure(
         self, event_id: UUID, error_message: str
     ) -> None:
-        raise AssertionError("a confirmed publish must not be recorded as a broker failure")
+        raise AssertionError(
+            "a confirmed publish must not be recorded as a broker failure"
+        )
 
 
 class ConfirmingBroker:
